@@ -57,11 +57,11 @@ const PER_EMAIL_HOUR = 5;
 const DAILY_MAILS = 90; // Resend free tier: 100 a day
 async function mailCode(email: string, otp: string, lang: Lang) {
   if (redis) {
-    const [mine, all] = await Promise.all([
-      bump(redis, `auth-mail:${email.toLowerCase()}`, 60 * 60),
-      bump(redis, `auth-mail:day:${new Date().toISOString().slice(0, 10)}`, 60 * 60 * 24),
-    ]);
-    if (mine > PER_EMAIL_HOUR || all > DAILY_MAILS) throw new Error("code mail cap reached"); // not mailed; Better Auth still answers "sent" (no account probing)
+    // check per-email cap first so flooding one inbox cannot burn the global daily Resend cap
+    const mine = await bump(redis, `auth-mail:${email.toLowerCase()}`, 60 * 60);
+    if (mine > PER_EMAIL_HOUR) throw new Error("code mail cap reached"); // not mailed; Better Auth still answers "sent" (no account probing)
+    const all = await bump(redis, `auth-mail:day:${new Date().toISOString().slice(0, 10)}`, 60 * 60 * 24);
+    if (all > DAILY_MAILS) throw new Error("code mail cap reached");
   }
   if (!env.RESEND_API_KEY || e2e) return; // e2e: counted, never mailed (fake addresses would bounce and hurt the domain)
   const res = await fetch("https://api.resend.com/emails", {

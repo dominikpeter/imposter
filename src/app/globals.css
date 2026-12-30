@@ -1,27 +1,27 @@
 @import "tailwindcss";
 
-/* ---- palette (light) ---- */
+/* ---- palette (light, default: Arosa — crisp snow neutrals, alpine blue, restrained sun yellow) ---- */
 :root {
-  /* palette (default: Arosa, coat of arms blue, sun yellow, snow white): imposter blue #1a3ac4 · sun yellow #ffd60a */
-  --c-primary-dark: #1a3ac4; /* buttons, active controls */
+  --c-primary-dark: #1a3ac4; /* primary actions, active emphasis */
   --c-primary: #2449e0; /* hover */
-  --c-primary-light: #fff3a3;
+  --c-primary-light: #c8d7fb; /* subtle progress dots */
   --c-on-primary: #ffffff; /* text on primary-dark */
-  --c-accent: #1a3ac4; /* imposter card: deep blue sky… */
-  --c-accent-deep: #0a1a5c;
-  --c-glow: #ffd60a; /* …with the sun around it */
+  --c-accent: #1a3ac4; /* card backs & imposter card */
+  --c-accent-deep: #0b1b63;
+  --c-glow: #ffd60a; /* sun-yellow highlight stroke & brand moment */
   --c-danger: #d93036; /* errors, the heart */
-  --c-crew: #00937d; /* chart series, validated (dataviz) on #fff */
+  --c-crew: #00937d; /* chart series, validated on #fff */
   --c-imp: #3154bd;
   --c-ink: #0b132b;
-  --c-muted: #4c6a8d; /* 4.8:1 on tint, 5.6:1 on white */
-  --c-divider: #a5b8ce;
-  --c-canvas: #f3f6ff;
+  --c-muted: #52627a; /* ≥5.5:1 on white, ≥4.8:1 on tint */
+  --c-divider: #b7c2d4; /* interactive control borders */
+  --c-canvas: #f5f7fc;
   --c-surface: #ffffff;
-  --c-line: #f2dc7c; /* golden borders */
-  --c-tint: #fff1a8; /* sun yellow chips, pills and selected tiles (blue text 7.5:1) */
+  --c-line: #e1e6ef; /* quiet neutral decorative borders */
+  --c-tint: #eaf0ff; /* soft alpine blue selection & recessed tracks */
   --c-primary-ink: #1a3ac4;
-  /* chart series, 8 validated categorical slots (dataviz reference palette), independent of color theme */
+  --c-card-shadow: 0 12px 28px -8px rgb(11 19 43 / 0.14), 0 2px 6px -1px rgb(11 19 43 / 0.06);
+  /* chart series, 8 validated categorical slots, independent of color theme */
   --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300; --s7: #4a3aa7; --s8: #e34948;
   color-scheme: light;
 }
@@ -31,22 +31,23 @@
   :root:not([data-theme="light"]) {
     --c-primary-dark: #ffd60a;
     --c-primary: #ffe45c;
-    --c-primary-light: #1a2a6e;
-    --c-on-primary: #0a1a5c;
+    --c-primary-light: #2b3f82;
+    --c-on-primary: #0a1647;
     --c-accent: #1a3ac4;
-    --c-accent-deep: #0a1a5c;
+    --c-accent-deep: #09164d;
     --c-glow: #ffd60a;
     --c-danger: #ff6b6b;
-    --c-crew: #00937d; /* validated on #1c2541 */
+    --c-crew: #00937d;
     --c-imp: #6f89da;
-    --c-ink: #e2fffb;
-    --c-muted: #a5b8ce;
-    --c-divider: #3a506b;
-    --c-canvas: #070f35;
-    --c-surface: #0e1a4a;
-    --c-line: #6b5a1a; /* golden borders */
-    --c-tint: #16235e;
+    --c-ink: #f3f6ff;
+    --c-muted: #9eb0cc;
+    --c-divider: #334673;
+    --c-canvas: #08102c;
+    --c-surface: #0f1b45;
+    --c-line: #1f3063;
+    --c-tint: #18275d;
     --c-primary-ink: #ffe066;
+    --c-card-shadow: 0 14px 32px -8px rgb(0 0 0 / 0.45), 0 2px 8px -2px rgb(0 0 0 / 0.3);
     --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767;
     color-scheme: dark;
   }
@@ -54,22 +55,23 @@
 :root[data-theme="dark"] {
   --c-primary-dark: #ffd60a;
   --c-primary: #ffe45c;
-  --c-primary-light: #1a2a6e;
-  --c-on-primary: #0a1a5c;
+  --c-primary-light: #2b3f82;
+  --c-on-primary: #0a1647;
   --c-accent: #1a3ac4;
-  --c-accent-deep: #0a1a5c;
+  --c-accent-deep: #09164d;
   --c-glow: #ffd60a;
   --c-danger: #ff6b6b;
   --c-crew: #00937d;
   --c-imp: #6f89da;
-  --c-ink: #e2fffb;
-  --c-muted: #a5b8ce;
-  --c-divider: #3a506b;
-  --c-canvas: #070f35;
-  --c-surface: #0e1a4a;
-  --c-line: #6b5a1a; /* golden borders */
-  --c-tint: #16235e;
+  --c-ink: #f3f6ff;
+  --c-muted: #9eb0cc;
+  --c-divider: #334673;
+  --c-canvas: #08102c;
+  --c-surface: #0f1b45;
+  --c-line: #1f3063;
+  --c-tint: #18275d;
   --c-primary-ink: #ffe066;
+  --c-card-shadow: 0 14px 32px -8px rgb(0 0 0 / 0.45), 0 2px 8px -2px rgb(0 0 0 / 0.3);
   --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767;
   color-scheme: dark;
 }
@@ -80,13 +82,13 @@
   --c-primary: #2196f3;
   --c-primary-light: #bbdefb;
   --c-on-primary: #ffffff;
-  --c-accent: #7c4dff;
-  --c-accent-deep: #5b2fd6;
+  --c-accent: #5e35b1;
+  --c-accent-deep: #3d1e85;
   --c-glow: #7c4dff;
-  --c-primary-ink: #1565c0; /* ≥4.5:1 on its tint */
-  --c-tint: #e3f0fd;
-  --c-line: #d6e9fb;
-  --c-canvas: #f2f7fd;
+  --c-primary-ink: #1565c0;
+  --c-tint: #e8f1fc;
+  --c-line: #dbe4ef;
+  --c-canvas: #f4f7fc;
 }
 @media (prefers-color-scheme: dark) {
   :root[data-palette="classic"]:not([data-theme="light"]) {
@@ -126,10 +128,10 @@
   --c-accent: #1b4332;
   --c-accent-deep: #081c15;
   --c-glow: #52b788;
-  --c-primary-ink: #2d6a4f;
-  --c-tint: #e3f4ea;
-  --c-line: #cde8d6;
-  --c-canvas: #f1f8f3;
+  --c-primary-ink: #245740;
+  --c-tint: #e6f2eb;
+  --c-line: #d6e4db;
+  --c-canvas: #f3f7f4;
 }
 @media (prefers-color-scheme: dark) {
   :root[data-palette="forest"]:not([data-theme="light"]) {
@@ -166,13 +168,13 @@
   --c-primary: #7b2cbf;
   --c-primary-light: #f7c6e0;
   --c-on-primary: #ffffff;
-  --c-accent: #7b2cbf;
+  --c-accent: #6e22ad;
   --c-accent-deep: #3c096c;
   --c-glow: #e0569b;
-  --c-primary-ink: #7b2cbf;
-  --c-tint: #f6ecfb;
-  --c-line: #ead7f5;
-  --c-canvas: #fbf6fd;
+  --c-primary-ink: #6a22ab;
+  --c-tint: #f3eaf9;
+  --c-line: #e4d9ec;
+  --c-canvas: #f9f6fb;
 }
 @media (prefers-color-scheme: dark) {
   :root[data-palette="berry"]:not([data-theme="light"]) {
@@ -213,10 +215,10 @@
   --c-accent: #1e3475;
   --c-accent-deep: #0b132b;
   --c-glow: #5bc0be;
-  --c-primary-ink: #2c7271; /* teal as text: 4.8:1 on tint, 5.6:1 on white */
-  --c-tint: #def2f2; /* chips, pills */
-  --c-line: #cfe9e9;
-  --c-canvas: #eef8f8;
+  --c-primary-ink: #246362;
+  --c-tint: #e3f0f0;
+  --c-line: #d4e3e3;
+  --c-canvas: #f2f7f7;
 }
 @media (prefers-color-scheme: dark) {
   :root[data-palette="night"]:not([data-theme="light"]) {
@@ -254,13 +256,13 @@
   --c-primary: #333333;
   --c-primary-light: #fbd5d7;
   --c-on-primary: #ffffff;
-  --c-accent: #e30613;
-  --c-accent-deep: #b0000c;
+  --c-accent: #c80612;
+  --c-accent-deep: #8f000a;
   --c-glow: #e30613;
-  --c-primary-ink: #c1121f;
-  --c-tint: #fdecec;
-  --c-line: #f5d0d2;
-  --c-canvas: #faf7f7;
+  --c-primary-ink: #b8101c;
+  --c-tint: #f8eaea;
+  --c-line: #e5dede;
+  --c-canvas: #f8f6f6;
 }
 @media (prefers-color-scheme: dark) {
   :root[data-palette="aarau"]:not([data-theme="light"]) {
@@ -268,8 +270,8 @@
     --c-primary: #ff5c66;
     --c-primary-light: #3a1113;
     --c-on-primary: #1a0003;
-    --c-accent: #1a1a1a;
-    --c-accent-deep: #000000;
+    --c-accent: #221617;
+    --c-accent-deep: #0a0505;
     --c-glow: #ef3340;
     --c-primary-ink: #ff7a82;
     --c-tint: #2a1416;
@@ -283,8 +285,8 @@
   --c-primary: #ff5c66;
   --c-primary-light: #3a1113;
   --c-on-primary: #1a0003;
-  --c-accent: #1a1a1a;
-  --c-accent-deep: #000000;
+  --c-accent: #221617;
+  --c-accent-deep: #0a0505;
   --c-glow: #ef3340;
   --c-primary-ink: #ff7a82;
   --c-tint: #2a1416;
@@ -305,11 +307,13 @@
   --color-primary-light: var(--c-primary-light);
   --color-on-primary: var(--c-on-primary);
   --color-glow: var(--c-glow);
+  --color-mark: var(--c-glow);
   --color-crew: var(--c-crew);
   --color-danger: var(--c-danger);
   --aspect-card: 4 / 5; /* face-down card */
   --tracking-code: 0.3em; /* room codes */
   --shadow-viewfinder: 0 0 0 100vmax rgb(0 0 0 / 0.45); /* dims everything around the QR viewfinder */
+  --shadow-card: var(--c-card-shadow);
   --color-imp: var(--c-imp);
   --color-accent: var(--c-accent);
   --color-accent-deep: var(--c-accent-deep);
@@ -321,11 +325,13 @@
   --color-line: var(--c-line);
   --color-tint: var(--c-tint);
   --color-primary-ink: var(--c-primary-ink);
-  --font-sans: var(--font-bricolage);
+  --font-display: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
 html {
   font-size: 112.5%; /* 18px base, scales all rem sizes */
+  scroll-padding-top: 4.5rem;
 }
 
 body {
@@ -344,17 +350,20 @@ button { user-select: none; }
   outline-offset: 2px;
 }
 
-/* face-down card: fine diagonal lines */
+/* tactile face-down playing card: deep accent with fine symmetrical lattice */
 .card-back {
-  background-color: var(--c-surface);
-  background-image: repeating-linear-gradient(-45deg, var(--c-line) 0 1px, transparent 1px 9px);
+  background-color: var(--c-accent);
+  background-image:
+    repeating-linear-gradient(45deg, rgb(255 255 255 / 0.06) 0 1px, transparent 1px 12px),
+    repeating-linear-gradient(-45deg, rgb(255 255 255 / 0.06) 0 1px, transparent 1px 12px),
+    linear-gradient(160deg, var(--c-accent) 0%, var(--c-accent-deep) 100%);
 }
 
-/* imposter surface: accent with a faint dot grid */
+/* imposter surface: rich accent with a quiet micro-dot print */
 .imposter-back {
   background-color: var(--c-accent);
   background-image:
-    radial-gradient(circle at center, rgba(111, 255, 233, 0.22) 1.2px, transparent 1.6px),
+    radial-gradient(circle at center, color-mix(in srgb, var(--c-glow) 11%, transparent) 1px, transparent 1.5px),
     linear-gradient(160deg, var(--c-accent) 0%, var(--c-accent-deep) 100%);
   background-size: 14px 14px, 100% 100%;
 }
@@ -384,17 +393,23 @@ input:checked + .switch::after { background: var(--c-on-primary); }
 input:checked + .switch::after { transform: translateX(1.25rem); }
 
 @keyframes enter {
-  from { opacity: 0; transform: translateY(14px) scale(0.98); }
+  from { opacity: 0; transform: translateY(10px) scale(0.99); }
   to { opacity: 1; transform: none; }
 }
-.enter { animation: enter 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: var(--delay, 0s); }
+.enter { animation: enter 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: var(--delay, 0s); }
+
+@keyframes turn-swap {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.turn-swap { animation: turn-swap 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
 @keyframes pop {
   from { opacity: 0; transform: scale(0.5); }
-  60% { transform: scale(1.15); }
+  60% { transform: scale(1.12); }
   to { opacity: 1; transform: none; }
 }
-.pop { animation: pop 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; animation-delay: var(--delay, 0s); }
+.pop { animation: pop 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; animation-delay: var(--delay, 0s); }
 
 /* card turning face-up */
 @keyframes flip {
@@ -402,23 +417,23 @@ input:checked + .switch::after { transform: translateX(1.25rem); }
   60% { opacity: 1; }
   to { opacity: 1; transform: perspective(900px) none; }
 }
-.flip { animation: flip 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: var(--delay, 0s); }
+.flip { animation: flip 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: var(--delay, 0s); }
 
-/* one-shot accent glow behind the imposter card (opacity only) */
+/* subtle one-shot accent glow behind the imposter card (opacity only) */
 .glow::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow: 0 0 48px 12px var(--c-glow);
+  box-shadow: 0 0 36px 8px var(--c-glow);
   opacity: 0;
-  animation: glow 1.2s ease-out 0.35s both;
+  animation: glow 1.1s ease-out 0.3s both;
   pointer-events: none;
   z-index: -1;
 }
 @keyframes glow {
   0% { opacity: 0; }
-  30% { opacity: 0.7; }
+  30% { opacity: 0.35; }
   100% { opacity: 0; }
 }
 
@@ -429,15 +444,15 @@ input:checked + .switch::after { transform: translateX(1.25rem); }
   60% { transform: translateX(-3px); }
   80% { transform: translateX(2px); }
 }
-.shake { animation: shake 0.45s ease-out 0.5s both; }
+.shake { animation: shake 0.45s ease-out 0.45s both; }
 
 /* settings bottom sheet (native <dialog>) */
 @keyframes sheet {
   from { transform: translateY(40px); opacity: 0; }
   to { transform: none; opacity: 1; }
 }
-dialog.sheet[open] { animation: sheet 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-dialog.sheet[open]::backdrop { animation: fade-in 0.3s ease-out both; }
+dialog.sheet[open] { animation: sheet 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+dialog.sheet[open]::backdrop { animation: fade-in 0.26s ease-out both; }
 @keyframes fade-in { from { opacity: 0; } }
 
 /* chart bars growing from their baseline */
@@ -447,26 +462,18 @@ dialog.sheet[open]::backdrop { animation: fade-in 0.3s ease-out both; }
 }
 .bar-grow { transform-origin: left; animation: grow 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: var(--delay, 0s); }
 
-/* start screen: cards deal into a fan, then bob; the imposter's mask glances around */
+/* start screen: cards deal once into a crisp resting fan */
 .hero-card {
   position: absolute; left: 50%; bottom: 0.5rem; transform-origin: 50% 130%;
-  width: 24cqw; font-size: 4.6cqw;
+  width: 22cqw; font-size: 4.1cqw;
   translate: calc(-50% + var(--x)) var(--y); rotate: var(--rot);
-  animation: deal 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.15) calc(var(--i) * 90ms) both, bob 3.2s ease-in-out calc(0.8s + var(--i) * 0.25s) infinite;
+  animation: deal 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.12) calc(var(--i) * 55ms) both;
 }
-@keyframes deal { from { opacity: 0; transform: translateY(3rem) scale(0.6) rotate(calc(var(--rot) * -1)); } }
-@keyframes bob { 50% { transform: translateY(-0.35rem); } }
-.hero-mask { width: 10cqw; height: 10cqw; animation: glance 4s ease-in-out 1.4s infinite; }
-@keyframes glance {
-  0%, 60%, 100% { transform: none; }
-  66% { transform: translateX(-3px) rotate(-12deg); }
-  78% { transform: translateX(3px) rotate(12deg); }
-  88% { transform: none; }
-}
+@keyframes deal { from { opacity: 0; transform: translateY(2.5rem) scale(0.68) rotate(calc(var(--rot) * -1)); } }
+.hero-mask { width: 10cqw; height: 10cqw; }
 
 /* ---- playful moments (all off under prefers-reduced-motion, below) ---- */
-/* crew wins: confetti in the theme's colors bursts up from the verdict, then drifts down and fades.
-   Each piece gets --x/--up/--down/--r/--d and --c (a theme token) from Confetti.tsx */
+/* crew wins: confetti in the theme's colors bursts up from the verdict, then drifts down and fades. */
 .confetti { position: absolute; inset-inline: 0; top: 0; height: 0; overflow: visible; pointer-events: none; }
 .confetti > i {
   position: absolute; left: 50%; top: 1.5rem; width: 0.5rem; height: 0.8rem; border-radius: 2px;
@@ -507,19 +514,12 @@ dialog.sheet[open]::backdrop { animation: fade-in 0.3s ease-out both; }
   92% { transform: rotate(-2deg); }
   96% { transform: rotate(1deg); }
 }
-/* whoever speaks: the mic's ring pulses like it's live */
-.live { position: relative; }
-.live::after {
-  content: ""; position: absolute; inset: 0; border-radius: 9999px; border: 3px solid var(--color-glow);
-  animation: live 1.6s ease-out 0.4s infinite;
-}
-@keyframes live { from { transform: scale(1); opacity: 0.8; } to { transform: scale(1.55); opacity: 0; } }
 /* a heart that beats (coffee thank-you) */
 .beat { animation: beat 1.2s ease-in-out 0.3s 3 both; }
 @keyframes beat { 0%, 100% { transform: scale(1); } 15% { transform: scale(1.3); } 30% { transform: scale(1); } 45% { transform: scale(1.18); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .enter, .pop, .confetti > i, .tada, .sneak, .nudge, .live::after, .beat, .flip, .shake, .bar-grow, .hero-card, .hero-mask, .glow::before, dialog.sheet[open], dialog.sheet[open]::backdrop { animation: none; }
+  .enter, .turn-swap, .pop, .confetti > i, .tada, .sneak, .nudge, .beat, .flip, .shake, .bar-grow, .hero-card, .hero-mask, .glow::before, dialog.sheet[open], dialog.sheet[open]::backdrop { animation: none; }
   .glow::before { display: none; }
   * { transition-duration: 0.01ms !important; }
 }

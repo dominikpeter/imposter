@@ -1,5 +1,6 @@
-import { answers, earnJokers, MAX_CODE_LENGTH, mergeWritten, MIN_CODE_LENGTH, newRound, packSecret, pick, spendJokers, uniqueName, wordHint, type Round, type Secret, type Text } from "./game.ts";
-import { CATEGORIES, DEFAULT_CATS, LANGS, type Lang } from "./i18n.ts";
+import { answers, earnJokers, MAX_CODE_LENGTH, mergeWritten, MIN_CODE_LENGTH, newRound, pick, spendJokers, uniqueName, wordHint, type Round, type Secret, type Text } from "./game.ts";
+import { DEFAULT_CATS, LANGS, TOPIC_META, type Lang } from "./i18n.ts";
+import { isPackKey, packSecret } from "./wordPacks.ts";
 import type { Store } from "./store.ts";
 import { checkWords, explain } from "./ai.ts";
 import { count, later } from "./metrics.ts";
@@ -51,7 +52,8 @@ const k = (code: string) => ({ room: `room:${code}`, members: `room:${code}:memb
 const cleanName = (n: unknown) => (typeof n === "string" ? n.trim().slice(0, 24) : "");
 
 function cleanSettings(s: Partial<Settings>): Settings {
-  const cats = (s.cats ?? []).filter((id) => CATEGORIES.some((c) => c.id === id));
+  const rawCats = Array.isArray(s.cats) ? s.cats : [];
+  const cats = [...new Set(rawCats.filter((id) => typeof id === "string" && TOPIC_META.some((c) => c.id === id)))];
   return {
     imposterCount: Math.max(1, Math.min(10, Math.round(Number(s.imposterCount) || 1))),
     mode: s.mode === "custom" ? "custom" : "packs",
@@ -87,21 +89,24 @@ async function addMember(db: Store, code: string, name: string) {
   return m;
 }
 
-export async function createRoom(db: Store, hostName: unknown, settings: Partial<Settings>, aiUser?: string) {
+export async function createRoom(db: Store, hostName: unknown, settings: Partial<Settings>, aiUser?: string, recentUsed?: unknown) {
   const name = cleanName(hostName);
   if (!name) throw new RoomError("bad_request");
+  const validUsed = Array.isArray(recentUsed) ? recentUsed.filter((x): x is string => typeof x === "string" && isPackKey(x)) : [];
+  const seenUsed = new Set<string>();
+  for (let i = validUsed.length - 1; i >= 0 && seenUsed.size < 120; i--) seenUsed.add(validUsed[i]);
+  const seededUsed = [...seenUsed].reverse();
   for (let attempt = 0; attempt < 10; attempt++) {
     const length = MIN_CODE_LENGTH + pick(MAX_CODE_LENGTH - MIN_CODE_LENGTH + 1); // 5 or 6, so codes aren't all the same shape
     const code = Array.from({ length }, () => CODE_CHARS[pick(CODE_CHARS.length)]).join("");
+    const host: Member = { id: crypto.randomUUID(), name, token: crypto.randomUUID(), at: Date.now() };
     const room: Room = {
-      code, hostId: "", settings: cleanSettings(settings), phase: "lobby", ids: [], round: null,
-      pool: [], used: [], accused: null, writeNo: 0, voteNo: 0, roundNo: 0, aiUser,
+      code, hostId: host.id, settings: cleanSettings(settings), phase: "lobby", ids: [], round: null,
+      pool: [], used: seededUsed, accused: null, writeNo: 0, voteNo: 0, roundNo: 0, aiUser,
     };
     if (!(await db.set(k(code).room, room, { ex: TTL, nx: true }))) continue; // code taken, roll again
-    const host = await addMember(db, code, name);
-    room.hostId = host.id;
-    await save(db, room);
-    return { code, pid: host.id, token: host.token };
+    await db.hset(k(code).members, host.id, host, TTL);
+    return { code, pid: host.id, token: host.token, view: await buildView(db, code, room, [host], host.id, host.token) };
   }
   throw new Error("no free room code");
 }
@@ -113,7 +118,7 @@ export async function joinRoom(db: Store, code: string, name: unknown) {
   if (room.phase !== "lobby") throw new RoomError("started");
   if (members.length >= MAX_PLAYERS) throw new RoomError("full");
   const m = await addMember(db, code, uniqueName(n, members.map((x) => x.name)));
-  return { code, pid: m.id, token: m.token };
+  return { code, pid: m.id, token: m.token, view: await buildView(db, code, room, [...members, m], m.id, m.token) };
 }
 
 function auth(members: Member[], pid: unknown, token: unknown) {
@@ -161,14 +166,17 @@ export type Action =
   | { type: "words" | "precheck"; words: Draft[]; lang?: string; confirm?: boolean }
   | { type: "vote" | "lean"; target: number };
 
-// early voting: every pick during the talk and every final vote, in order (seq), for the result's timeline
+// early voting: every pick during the talk and every final vote, in order (atomic seq), for the result's timeline
 export type VoteEvent = { at: number; voter: number; target: number; final?: boolean };
+const MAX_LEANS_PER_ROUND = 200;
 const leansKey = (code: string, roundNo: number) => `room:${code}:leans:${roundNo}`;
+const ballotOf = (all: Record<string, number>, i: number) => (all[i] === undefined ? null : Number(all[i]));
 async function logVote(db: Store, code: string, roundNo: number, e: VoteEvent) {
   const key = leansKey(code, roundNo);
-  const seq = Object.keys(await db.hgetall(key)).length; // two requests at the same instant share a seq: voter + time keep both
+  const seq = await db.incr(`${key}:seq`, TTL);
+  if (!e.final && seq > MAX_LEANS_PER_ROUND) return;
   await Promise.all([
-    db.hset(key, `${String(seq).padStart(5, "0")}:${String(e.voter).padStart(2, "0")}:${e.at}`, e, TTL),
+    db.hset(key, `${String(seq).padStart(5, "0")}:${e.at}:${String(e.voter).padStart(2, "0")}`, e, TTL),
     e.final ? null : db.hset(`${key}:now`, String(e.voter), e.target, TTL), // current pick: one small read per poll
   ]);
 }
@@ -184,7 +192,7 @@ export async function act(db: Store, code: string, pid: unknown, token: unknown,
   const idx = room.ids.indexOf(me.id);
   // round over: jokers for imposters who got away (or guessed the word), history for the stats
   let roundDone = false; // counted for the admin stats once the room is saved
-  const finish = (votes: number[] | null, guessed = false) => {
+  const finish = (votes: (number | null)[] | null, guessed = false) => {
     const names = room.ids.map((id) => members.find((m) => m.id === id)?.name ?? "?");
     const r = room.round!;
     if (room.settings.joker && room.accused !== null) room.jokers = earnJokers(r.imposters, room.accused, room.ids, room.jokers ?? [], guessed);
@@ -205,9 +213,10 @@ export async function act(db: Store, code: string, pid: unknown, token: unknown,
     else {
       room.accused = accused;
       if (room.settings.guess && room.round!.imposters.includes(accused)) room.phase = "guess";
-      else finish(room.ids.map((_, i) => Number(all[i])));
+      else finish(room.ids.map((_, i) => ballotOf(all, i)));
     }
   };
+  const reply = async () => ({ view: await buildView(db, code, room, members, pid, token) });
 
   switch (a.type) {
     case "start":
@@ -225,14 +234,15 @@ export async function act(db: Store, code: string, pid: unknown, token: unknown,
       need(room.phase === "reveal" && idx >= 0);
       const key = `room:${code}:ready:${room.roundNo}`;
       await db.hset(key, String(idx), true, TTL);
-      if (Object.keys(await db.hgetall(key)).length < room.ids.length) return;
+      if (Object.keys(await db.hgetall(key)).length < room.ids.length) return reply();
       room.phase = "discuss";
       break;
     }
     case "spoke": {
       // the current speaker (or the host, for someone without a phone at hand) hands over to the next
+      need(room.phase === "discuss" && !!room.round && (room.spoken ?? 0) < room.ids.length);
       const speaker = (room.round!.starter + (room.spoken ?? 0)) % room.ids.length;
-      need(room.phase === "discuss" && (room.spoken ?? 0) < room.ids.length && (idx === speaker || host));
+      need(idx === speaker || host);
       room.spoken = (room.spoken ?? 0) + 1;
       break;
     }
@@ -245,10 +255,13 @@ export async function act(db: Store, code: string, pid: unknown, token: unknown,
       need(room.phase === "guess" && idx === room.accused);
       const text = String(a.text ?? "").trim().slice(0, 40);
       const taken = answers(room.round!.word);
-      const correct = !!text && (await checkWords([{ word: text, clue: "" }], taken, room.settings.lang, room.settings.ai ? aiAccount : null))[0]?.problem === "taken";
+      const [reviews, votes] = await Promise.all([
+        text ? checkWords([{ word: text, clue: "" }], taken, room.settings.lang, room.settings.ai ? aiAccount : null) : null,
+        db.hgetall<number>(`room:${code}:votes:${room.voteNo}`),
+      ]);
+      const correct = !!text && reviews?.[0]?.problem === "taken";
       room.guess = text ? { text, correct } : null;
-      const votes = await db.hgetall<number>(`room:${code}:votes:${room.voteNo}`);
-      finish(room.ids.map((_, i) => Number(votes[i])), correct);
+      finish(room.ids.map((_, i) => ballotOf(votes, i)), correct);
       break;
     }
     case "discuss":
@@ -283,7 +296,7 @@ export async function act(db: Store, code: string, pid: unknown, token: unknown,
       // autocorrect / too hard / duplicates against everyone's words so far
       const written = room.ids.flatMap((_, p) => (all[p] ?? []).map((w) => ({ p, w })));
       const taken = written.map((x) => x.w.word);
-      const lang = String(a.lang ?? "en");
+      const lang = LANGS.find((l) => l.id === a.lang)?.id ?? room.settings.lang;
       const account = room.settings.ai && !a.confirm ? aiAccount : null;
       const checked = checkWords(clean, taken, lang, account); // precheck: runs and caches it; words: usually a cache hit then
       if (a.type === "precheck") {
@@ -311,7 +324,7 @@ export async function act(db: Store, code: string, pid: unknown, token: unknown,
         db.hset(key, `lost:${idx}`, false, TTL),
       ]);
       const now = await db.hgetall<Draft[]>(key);
-      if (room.ids.some((_, i) => (now[i]?.length ?? 0) < room.settings.perPlayer)) return; // others still writing
+      if (room.ids.some((_, i) => (now[i]?.length ?? 0) < room.settings.perPlayer)) return reply(); // others still writing
       room.pool = room.ids.reduce<Secret[]>((p, _, i) => mergeWritten(p, now[i] ?? [], i), []);
       nextRound(room, members);
       break;
@@ -319,17 +332,20 @@ export async function act(db: Store, code: string, pid: unknown, token: unknown,
     case "lean": {
       const target = Number(a.target);
       need(room.settings.earlyVote && (room.phase === "discuss" || room.phase === "tie") && idx >= 0 && Number.isInteger(target) && target >= 0 && target < room.ids.length && target !== idx);
-      await logVote(db, code, room.roundNo, { at: Date.now(), voter: idx, target });
-      return {}; // nothing else changes: no save
+      const current = await db.hget<number>(`${leansKey(code, room.roundNo)}:now`, String(idx));
+      if (current !== target) await logVote(db, code, room.roundNo, { at: Date.now(), voter: idx, target });
+      return reply(); // nothing else changes: no save
     }
     case "vote": {
       const target = Number(a.target);
       need(room.phase === "vote" && idx >= 0 && Number.isInteger(target) && target >= 0 && target < room.ids.length && target !== idx);
       const key = `room:${code}:votes:${room.voteNo}`;
-      await db.hset(key, String(idx), target, TTL);
-      if (room.settings.earlyVote) await logVote(db, code, room.roundNo, { at: Date.now(), voter: idx, target, final: true });
+      await Promise.all([
+        db.hset(key, String(idx), target, TTL),
+        room.settings.earlyVote ? logVote(db, code, room.roundNo, { at: Date.now(), voter: idx, target, final: true }) : null,
+      ]);
       const all = await db.hgetall<number>(key);
-      if (Object.keys(all).length < room.ids.length) return;
+      if (Object.keys(all).length < room.ids.length) return reply();
       closeVote(all);
       break;
     }
@@ -355,7 +371,7 @@ export async function act(db: Store, code: string, pid: unknown, token: unknown,
       } else if (room.phase === "guess") {
         room.guess = null; // no guess counts as a wrong one
         const votes = await db.hgetall<number>(`room:${code}:votes:${room.voteNo}`);
-        finish(room.ids.map((_, i) => Number(votes[i])));
+        finish(room.ids.map((_, i) => ballotOf(votes, i)));
       } else if (room.phase === "write") {
         const now = await db.hgetall<Draft[]>(`room:${code}:words:${room.writeNo}`);
         room.pool = room.ids.reduce<Secret[]>((p, _, i) => mergeWritten(p, now[i] ?? [], i), []);
@@ -369,6 +385,7 @@ export async function act(db: Store, code: string, pid: unknown, token: unknown,
   }
   await save(db, room);
   if (roundDone) later(() => count({ roomRounds: 1 })); // after the response; Vercel keeps the function alive for it
+  return reply();
 }
 
 export type View = {
@@ -404,37 +421,55 @@ export type View = {
 /** What one player may see: their own card only, never someone else's role. */
 export async function view(db: Store, code: string, pid: unknown, token: unknown): Promise<View> {
   const { room, members } = await load(db, code);
+  return buildView(db, code, room, members, pid, token);
+}
+
+async function buildView(db: Store, code: string, room: Room, members: Member[], pid: unknown, token: unknown): Promise<View> {
   const me = members.find((m) => m.id === pid && m.token === token);
   const order = room.ids.length ? room.ids : members.map((m) => m.id);
   const names = order.map((id) => members.find((m) => m.id === id)?.name ?? "?");
   const idx = me ? order.indexOf(me.id) : -1;
   const r = room.round;
   const inRound = r && idx >= 0 && room.phase !== "lobby" && room.phase !== "write";
+  const outsider = idx < 0 && room.phase !== "lobby";
+
+  const tracked =
+    outsider ? null : room.phase === "write" ? `words:${room.writeNo}` : room.phase === "vote" || room.phase === "tie" ? `votes:${room.voteNo}` : null;
+  const talking = room.phase === "discuss" || room.phase === "tie";
+
+  // single parallel round-trip for all sub-hash reads; result counts come straight from room.history
+  const [trackedHash, readyHash, leanData] = await Promise.all([
+    tracked ? db.hgetall<unknown>(`room:${code}:${tracked}`) : null,
+    !outsider && room.phase === "reveal" ? db.hgetall(`room:${code}:ready:${room.roundNo}`) : null,
+    !outsider && room.settings.earlyVote && idx >= 0 && (talking || room.phase === "result")
+      ? room.phase === "result"
+        ? voteLog(db, code, room.roundNo).then((log) => ({ myLean: null, voteLog: log }))
+        : db.hget<number>(`${leansKey(code, room.roundNo)}:now`, String(idx)).then((l) => ({ myLean: l, voteLog: null }))
+      : Promise.resolve({ myLean: null, voteLog: null }),
+  ]);
 
   let done = 0;
   let iDone = false;
   let counts: number[] | null = null;
-  const tracked =
-    room.phase === "write" ? `words:${room.writeNo}` : ["vote", "tie", "result"].includes(room.phase) ? `votes:${room.voteNo}` : null;
-  const readyInfo = async () => {
-    if (room.phase !== "reveal") return { ready: 0, iReady: false };
-    const h = await db.hgetall(`room:${code}:ready:${room.roundNo}`);
-    return { ready: Object.keys(h).length, iReady: idx >= 0 && String(idx) in h };
-  };
   let missing = 0;
   let lostWord = false;
-  if (tracked) {
-    const h = await db.hgetall<unknown>(`room:${code}:${tracked}`);
-    done = Object.keys(h).length;
-    iDone = idx >= 0 && String(idx) in h;
+  if (trackedHash) {
+    done = Object.keys(trackedHash).length;
+    iDone = idx >= 0 && String(idx) in trackedHash;
     if (room.phase === "write") {
-      const count = (i: number) => ((h[i] as Draft[] | undefined) ?? []).length;
-      done = order.filter((_, i) => count(i) >= room.settings.perPlayer).length;
-      missing = idx >= 0 ? room.settings.perPlayer - count(idx) : 0;
+      const countWords = (i: number) => ((trackedHash[i] as Draft[] | undefined) ?? []).length;
+      done = order.filter((_, i) => countWords(i) >= room.settings.perPlayer).length;
+      missing = idx >= 0 ? room.settings.perPlayer - countWords(idx) : 0;
       iDone = idx >= 0 && missing === 0;
-      lostWord = idx >= 0 && h[`lost:${idx}`] === true;
+      lostWord = idx >= 0 && trackedHash[`lost:${idx}`] === true;
     }
-    if (room.phase !== "write" && room.phase !== "vote" && done) counts = tally(Object.values(h).map(Number), order.length).counts;
+    if (room.phase === "tie" && done) counts = tally(Object.values(trackedHash).map(Number), order.length).counts;
+  } else if (!outsider && room.phase === "result") {
+    const lastVotes = room.history?.at(-1)?.votes;
+    if (lastVotes) {
+      const valid = lastVotes.filter((x): x is number => typeof x === "number" && Number.isFinite(x));
+      if (valid.length) counts = tally(valid, order.length).counts;
+    }
   }
 
   return {
@@ -464,20 +499,13 @@ export async function view(db: Store, code: string, pid: unknown, token: unknown
     history: room.history ?? [],
     spoken: room.spoken ?? 0,
     wordRound: room.wordRound ?? 1,
-    ...(await readyInfo()),
+    ready: readyHash ? Object.keys(readyHash).length : 0,
+    iReady: !!readyHash && idx >= 0 && String(idx) in readyHash,
     accused: room.phase === "guess" || room.phase === "result" ? room.accused : null,
     guess: room.phase === "result" ? (room.guess ?? null) : null,
     gameOver: room.phase === "result" && (room.history?.length ?? 0) >= room.settings.rounds,
     missing,
     lostWord,
-    ...(await leanInfo()),
+    ...leanData,
   };
-
-  // early voting: my own current pick while talking; everyone's picks only once the result is out
-  async function leanInfo() {
-    const talking = room.phase === "discuss" || room.phase === "tie";
-    if (!room.settings.earlyVote || idx < 0 || !(talking || room.phase === "result")) return { myLean: null, voteLog: null };
-    if (room.phase === "result") return { myLean: null, voteLog: await voteLog(db, code, room.roundNo) };
-    return { myLean: await db.hget<number>(`${leansKey(code, room.roundNo)}:now`, String(idx)), voteLog: null };
-  }
 }

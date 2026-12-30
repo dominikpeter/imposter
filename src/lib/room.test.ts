@@ -233,3 +233,33 @@ test("early voting: off by default; picked and changed during the talk; timeline
   assert.deepEqual(log.filter((e) => e.final).map((e) => e.voter).sort(), [0, 1, 2, 3]); // every final vote
   assert.ok(log.every((e, i) => i === 0 || e.at >= log[i - 1].at)); // chronological
 });
+
+test("malformed/out-of-phase actions fail cleanly with RoomError, not TypeError", async () => {
+  const { as, see, db } = await setup("packs");
+  // spoke in lobby must throw RoomError (403), never TypeError on room.round!
+  await assert.rejects(as(0, { type: "spoke" }), (e: unknown) => e instanceof RoomError && e.code === "forbidden");
+
+  // non-array or duplicate cats are sanitized cleanly
+  const badCats = await createRoom(db, "Host", { cats: "food" as unknown as string[] });
+  const v1 = await view(db, badCats.code, badCats.pid, badCats.token);
+  assert.ok(v1.settings.cats.length > 0);
+  const dupCats = await createRoom(db, "Host", { cats: ["food", "food", "invalid"] });
+  const v2 = await view(db, dupCats.code, dupCats.pid, dupCats.token);
+  assert.deepEqual(v2.settings.cats, ["food"]);
+
+  // invalid lang in custom words does not crash or leak
+  const w = await setup("custom");
+  await w.as(0, { type: "start" });
+  await w.as(0, { type: "words", words: [{ word: "Apple", clue: "" }], lang: "x".repeat(500) });
+  assert.equal((await w.see(0)).done, 1);
+
+  // missing ballot on force normalizes to null, never NaN
+  await as(0, { type: "start" });
+  await as(0, { type: "discuss" });
+  await as(0, { type: "startVote" });
+  for (const [voter, target] of [[0, 3], [1, 3]]) await as(voter, { type: "vote", target });
+  await as(0, { type: "force" });
+  const res = await see(0);
+  assert.equal(res.phase, "result");
+  assert.deepEqual(res.history.at(-1)?.votes, [3, 3, null, null]);
+});

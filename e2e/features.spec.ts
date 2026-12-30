@@ -1,4 +1,4 @@
-import { CATEGORIES } from "../src/lib/i18n";
+import { CATEGORIES } from "../src/lib/wordPacks";
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 
 // Feature-list audit: flows the other specs don't cover. Rooms are set up through the API to keep this fast;

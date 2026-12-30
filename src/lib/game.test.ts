@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { earnJokers, outcome, exactReview, mergeWritten, reviewNotes, newRound, packSecret, spendJokers, uniqueNames, wordHint } from "./game.ts";
-import { CATEGORIES } from "./i18n.ts";
+import { earnJokers, outcome, exactReview, mergeWritten, pick, reviewNotes, newRound, spendJokers, uniqueNames, wordHint } from "./game.ts";
+import { CATEGORIES, packSecret } from "./wordPacks.ts";
 
 test("pack words never repeat until the topic is exhausted", () => {
   const used = new Set<string>();
@@ -103,4 +103,49 @@ test("outcome: who is caught, who got away, who wins", () => {
     assert.deepEqual(outcome(imposters, accused, guessed), { decided, caught, survivors, crewWins }, JSON.stringify([imposters, accused, guessed]));
   const ids = ["a", "b", "c", "d"];
   assert.deepEqual(earnJokers([1], 1, ids, [], true), ["b"]); // a correct guess earns the joker too
+});
+
+test("pick handles edge cases and stays in [0, n)", () => {
+  assert.equal(pick(1), 0);
+  for (let i = 0; i < 200; i++) {
+    const v = pick(7);
+    assert.ok(Number.isInteger(v) && v >= 0 && v < 7);
+  }
+});
+
+test("packSecret avoids topic clumping and wrap-around immediate repeats", () => {
+  // 50 draws across all topics: no consecutive topic repeats and no repeats inside cooldown window of 6
+  const allIds = CATEGORIES.map((c) => c.id);
+  const used = new Set<string>();
+  const recentCats: string[] = [];
+  for (let i = 0; i < 50; i++) {
+    const s = packSecret(allIds, used);
+    const cat = s.key.split(":")[0];
+    assert.ok(!recentCats.slice(-6).includes(cat), `topic ${cat} repeated within cooldown at draw ${i}: ${recentCats.slice(-6)}`);
+    recentCats.push(cat);
+    used.add(s.key);
+  }
+
+  // 2 topics strictly alternate while both have fresh words
+  const two = [CATEGORIES[0].id, CATEGORIES[1].id];
+  const twoUsed = new Set<string>();
+  let prev = "";
+  for (let i = 0; i < Math.min(CATEGORIES[0].words.length, CATEGORIES[1].words.length) * 2; i++) {
+    const s = packSecret(two, twoUsed);
+    const cat = s.key.split(":")[0];
+    assert.notEqual(cat, prev, `2-topic draw failed to alternate at ${i}`);
+    prev = cat;
+    twoUsed.add(s.key);
+  }
+
+  // 1 topic wrap-around never immediately repeats the last word
+  const oneId = CATEGORIES[0].id;
+  const oneUsed = new Set<string>();
+  let lastKey = "";
+  for (let i = 0; i < CATEGORIES[0].words.length; i++) {
+    const s = packSecret([oneId], oneUsed);
+    lastKey = s.key;
+    oneUsed.add(s.key);
+  }
+  assert.notEqual(packSecret([oneId], oneUsed).key, lastKey);
 });

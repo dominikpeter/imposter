@@ -62,12 +62,17 @@ export async function recordAi(who: string | undefined, usage: { inputTokens?: n
 
 /** Last `days` days (oldest first, missing days as zeros) and every known user, most recently active first. */
 export async function dashboard(days = 30) {
-  const dates = Array.from({ length: days }, (_, i) => new Date(Date.now() - (days - 1 - i) * 86_400_000));
-  const rows = await Promise.all(dates.map((d) => db.hgetall<number>(dayKey(d))));
-  const daily = dates.map((d, i) => ({
-    date: day(d),
+  // anchor at noon UTC of today's Zurich date so DST spring-forward/fall-back never skips or duplicates a calendar day
+  const noonUtc = new Date(`${day(new Date())}T12:00:00Z`).getTime();
+  const labels = Array.from({ length: days }, (_, i) => new Date(noonUtc - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10));
+  const [rows, allUsers] = await Promise.all([
+    Promise.all(labels.map((d) => db.hgetall<number>(`metrics:day:${d}`))),
+    db.hgetall<UserRow>(USERS),
+  ]);
+  const daily = labels.map((date, i) => ({
+    date,
     ...Object.fromEntries(METRICS.map((m) => [m, Number(rows[i][m]) || 0])),
   })) as ({ date: string } & Record<Metric, number>)[];
-  const users = Object.values(await db.hgetall<UserRow>(USERS)).sort((a, b) => b.last - a.last);
+  const users = Object.values(allUsers).sort((a, b) => b.last - a.last);
   return { daily, users };
 }

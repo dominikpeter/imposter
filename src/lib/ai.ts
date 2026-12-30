@@ -104,6 +104,7 @@ export async function reviewWords(draft: Draft[], taken: string[], lang: string,
         model: r.model(),
         output: Output.object({ schema }),
         providerOptions: r.options(true), // a player is waiting on "Done"
+        abortSignal: AbortSignal.timeout(10_000),
         instructions,
         prompt: JSON.stringify({ uiLanguage: lang, TAKEN: taken, words: draft }),
       }),
@@ -112,12 +113,17 @@ export async function reviewWords(draft: Draft[], taken: string[], lang: string,
     // Swiss spelling for sure, in code: louder prompt wording for it made the model put spelling fixes in the hint
     // instead of the word ("Guitarr" came back unchanged with hint "Guitar"); ß never appears in Swiss German
     const swiss = (s: string) => s.replace(/ß/g, "ss").replace(/ẞ/g, "SS");
-    const fixed: Draft[] = draft.map((d, i) => ({
-      word: swiss(output.results[i]?.word || d.word).trim().slice(0, 40),
-      // the AI only corrects a hint the writer typed, never invents one: models tend to echo the word back as its
-      // "fixed hint", and the imposter would see that as their clue. An empty AI hint never erases the writer's.
-      clue: d.clue ? swiss(output.results[i]?.hint || d.clue).trim().slice(0, 40) : "",
-    }));
+    const fixed: Draft[] = draft.map((d, i) => {
+      const aiWord = output.results[i]?.word?.trim();
+      const aiHint = output.results[i]?.hint?.trim();
+      const clue = d.clue.trim();
+      return {
+        word: swiss(aiWord || d.word).trim().slice(0, 40),
+        // the AI only corrects a hint the writer typed, never invents one: models tend to echo the word back as its
+        // "fixed hint", and the imposter would see that as their clue. An empty AI hint never erases the writer's.
+        clue: clue ? swiss(aiHint || clue).trim().slice(0, 40) : "",
+      };
+    });
     // exact checks again on the corrected words (a fix can turn into a duplicate)
     const result: Review[] = exactReview(fixed, taken).map((r, i) => {
       if (r.problem) return r;
@@ -131,6 +137,8 @@ export async function reviewWords(draft: Draft[], taken: string[], lang: string,
   } catch (e) {
     console.warn("reviewWords: AI check failed, exact checks only:", (e as Error).message);
     return exact;
+  } finally {
+    void db.del(`${key}:pending`).catch(() => {}); // never leave a dead precheck stalling cachedReview for 2s
   }
 }
 
@@ -157,6 +165,7 @@ export async function explainWord(word: string, lang: string, who?: string, fast
         model: r.model(),
         providerOptions: r.options(fast), // priority when a player waits; batch warming takes the cheaper standard tier
         maxOutputTokens: r.maxTokens,
+        abortSignal: AbortSignal.timeout(10_000),
         // the language by name: given just the code next to the German spelling note, gpt-oss answered "fr" in German
         instructions:
           "Explain the given word in 1-2 short, simple sentences (at most 30 words) for a party game player who doesn't know it. " +
@@ -179,16 +188,20 @@ export async function explainWord(word: string, lang: string, who?: string, fast
 
 /** Word check for `account` (a user id, or null = signed out / AI off: exact checks only). */
 export async function checkWords(draft: Draft[], taken: string[], lang: string, account: string | null): Promise<Review[]> {
-  if (!account) return exactReview(draft, taken);
+  const exact = exactReview(draft, taken);
+  if (!account || !aiConfigured || !draft.length || exact.every((r) => r.problem !== null)) return exact;
   const [hit, on] = await Promise.all([cachedReview(draft, taken, lang), aiEnabled()]);
-  if (hit && on) return hit;
+  if (!on) return exact;
+  if (hit) return hit;
   return reviewWords(draft, taken, lang, await allowAi(`user:${account}`), account);
 }
 
 /** Explanation on `account`'s budget; "rate_limited" when the budget (or the admin switch) says no. */
 export async function explain(word: string, lang: string, account: string): Promise<string | null | "rate_limited"> {
   const [hit, on] = await Promise.all([cachedExplanation(word, lang), aiEnabled()]);
-  if (hit && on) return hit;
+  if (!on) return "rate_limited";
+  if (hit) return hit;
+  if (!aiConfigured) return null;
   if (!(await allowAi(`user:${account}`))) return "rate_limited";
   return explainWord(word, lang, account);
 }

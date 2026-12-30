@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stats, winners, type RoundLog } from "./stats.ts";
-import { earnJokers, mergeWritten, newRound, packSecret, spendJokers, type Secret } from "./game.ts";
-import { CATEGORIES } from "./i18n.ts";
+import { earnJokers, mergeWritten, newRound, spendJokers, type Secret } from "./game.ts";
+import { CATEGORIES, packSecret } from "./wordPacks.ts";
 import { act, createRoom, joinRoom, RoomError, view, type Settings } from "./room.ts";
 import { db as envStore, memoryStore, persistent } from "./store.ts";
 

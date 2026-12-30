@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { CATEGORIES } from "../src/lib/i18n";
+import { CATEGORIES } from "../src/lib/wordPacks";
 
 const PLAYERS = ["Lisa", "Nora", "Tim", "Beni"]; // app defaults
 

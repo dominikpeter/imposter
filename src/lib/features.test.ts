@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CATEGORIES, LANGS, UI } from "./i18n.ts";
+import { LANGS, UI } from "./i18n.ts";
+import { CATEGORIES } from "./wordPacks.ts";
 import { act, createRoom, joinRoom, MAX_PLAYERS, RoomError, view } from "./room.ts";
 import { memoryStore } from "./store.ts";
 import { exactReview } from "./game.ts";

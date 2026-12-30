@@ -4,5 +4,6 @@ import { coffeeOn } from "@/lib/coffee";
 
 // GET → who is signed in (for AI features) and which login providers are configured
 export async function GET(req: Request) {
-  return Response.json({ user: await aiUser(req), providers, email: emailLogin, coffee: coffeeOn, ai: await aiEnabled() }, { headers: { "Cache-Control": "no-store" } });
+  const [user, ai] = await Promise.all([aiUser(req), aiEnabled()]);
+  return Response.json({ user, providers, email: emailLogin, coffee: coffeeOn, ai }, { headers: { "Cache-Control": "no-store" } });
 }

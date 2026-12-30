@@ -4,14 +4,14 @@ import { useSyncExternalStore, type ReactNode } from "react";
 export type Theme = "auto" | "light" | "dark";
 export const THEMES: Theme[] = ["auto", "light", "dark"];
 export type Palette = "night" | "classic" | "forest" | "berry" | "arosa" | "aarau";
-// swatch = [button, accent, glow] preview for the settings sheet
+// swatch = [canvas, primary, accent] preview for the settings sheet
 export const PALETTES: { id: Palette; swatch: [string, string, string] }[] = [
-  { id: "arosa", swatch: ["#1a3ac4", "#ffd60a", "#ffffff"] }, // default
-  { id: "night", swatch: ["#1c2541", "#5bc0be", "#6fffe9"] },
-  { id: "classic", swatch: ["#1976d2", "#7c4dff", "#bbdefb"] },
-  { id: "forest", swatch: ["#1b4332", "#40916c", "#b7e4c7"] },
-  { id: "berry", swatch: ["#5a189a", "#e0569b", "#f7c6e0"] },
-  { id: "aarau", swatch: ["#e30613", "#1a1a1a", "#ffffff"] },
+  { id: "arosa", swatch: ["#f5f7fc", "#1a3ac4", "#ffd60a"] }, // default
+  { id: "night", swatch: ["#f2f7f7", "#1c2541", "#5bc0be"] },
+  { id: "classic", swatch: ["#f4f7fc", "#1976d2", "#5e35b1"] },
+  { id: "forest", swatch: ["#f3f7f4", "#1b4332", "#52b788"] },
+  { id: "berry", swatch: ["#f9f6fb", "#5a189a", "#e0569b"] },
+  { id: "aarau", swatch: ["#f8f6f6", "#1a1a1a", "#c80612"] },
 ];
 
 // a preference kept in localStorage and mirrored to <html data-*>; applied before paint by the script in layout.tsx
@@ -49,11 +49,11 @@ export const aiStore = pref<"on" | "off">("ai", "on", ["on", "off"]); // AI word
 // class strings live in styles.ts (hook-free, so server pages like /admin can use them too)
 export { btn, card, ghost, heading, press } from "./styles";
 import { press } from "./styles";
-export const round_btn = `size-11 rounded-full border border-divider/70 bg-surface text-2xl leading-none text-ink hover:border-primary hover:text-primary-ink disabled:opacity-30 disabled:active:scale-100 disabled:hover:border-divider/70 disabled:hover:text-ink ${press}`;
+export const round_btn = `size-10 rounded-xl border border-divider/70 bg-surface text-xl leading-none text-ink hover:border-primary hover:text-primary-ink disabled:opacity-30 disabled:active:scale-100 disabled:hover:border-divider/70 disabled:hover:text-ink ${press}`;
 export const field =
-  "w-full rounded-2xl border border-divider/60 bg-surface px-4 py-3 text-lg transition outline-none placeholder:text-divider focus:border-primary focus-visible:outline-none";
+  "w-full rounded-xl border border-divider/70 bg-surface px-4 py-2.5 text-base transition outline-none placeholder:text-muted/60 focus:border-primary focus-visible:outline-none";
 
-// segmented control with a sliding indicator (transform only)
+// recessed segmented control with a raised surface thumb (transform only)
 export const segmented = <T extends string>(
   options: { id: T; label: ReactNode; title?: string }[],
   value: T,
@@ -63,13 +63,13 @@ export const segmented = <T extends string>(
   const i = Math.max(0, options.findIndex((o) => o.id === value));
   return (
     <div
-      className={`relative grid rounded-full border border-line bg-surface p-0.5 ${size === "sm" ? "text-sm font-semibold" : "font-medium"}`}
+      className={`relative grid rounded-xl border border-line bg-tint p-1 ${size === "sm" ? "text-sm font-semibold" : "text-base font-medium"}`}
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
     >
       <span
         aria-hidden
-        className="absolute top-0.5 bottom-0.5 left-0.5 rounded-full bg-primary-dark transition-transform duration-300 ease-spring"
-        style={{ width: `calc((100% - 0.25rem) / ${options.length})`, transform: `translateX(${i * 100}%)` }}
+        className="absolute top-1 bottom-1 left-1 rounded-lg bg-surface shadow-xs ring-1 ring-line transition-transform duration-200 ease-spring"
+        style={{ width: `calc((100% - 0.5rem) / ${options.length})`, transform: `translateX(${i * 100}%)` }}
       />
       {options.map((o) => (
         <button
@@ -77,7 +77,7 @@ export const segmented = <T extends string>(
           onClick={() => onChange(o.id)}
           aria-label={o.title}
           aria-pressed={o.id === value}
-          className={`relative z-10 inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full px-2 py-1 leading-tight text-balance transition-colors duration-300 ${o.id === value ? "text-on-primary" : "text-muted hover:text-ink"}`}
+          className={`relative z-10 inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 py-1 leading-tight text-balance transition-colors duration-200 ${o.id === value ? "font-semibold text-ink" : "text-muted hover:text-ink"}`}
         >
           {o.label}
         </button>
@@ -91,7 +91,7 @@ export const stepper = (value: number, set: (n: number) => void, min: number, ma
     <button onClick={() => set(value - 1)} disabled={value <= min} className={round_btn} aria-label="−">
       −
     </button>
-    <span key={value} className="pop inline-block w-8 text-center text-2xl font-semibold tabular-nums">
+    <span key={value} className="pop inline-block w-7 text-center text-xl font-bold tabular-nums">
       {value}
     </span>
     <button onClick={() => set(value + 1)} disabled={value >= max} className={round_btn} aria-label="+">

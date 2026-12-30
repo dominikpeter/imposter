@@ -15,6 +15,24 @@ export function codeFromQr(text: string): string | null {
   return m ? m[1].toUpperCase() : null;
 }
 
+type BarcodeHit = { rawValue: string };
+type NativeDetector = { detect: (src: ImageBitmapSource) => Promise<BarcodeHit[]> };
+type BarcodeDetectorCtor = { new (opts: { formats: string[] }): NativeDetector; getSupportedFormats?: () => Promise<string[]> };
+
+async function makeNativeDetector(): Promise<NativeDetector | null> {
+  const BD = (window as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
+  if (!BD) return null;
+  try {
+    if (BD.getSupportedFormats) {
+      const formats = await BD.getSupportedFormats();
+      if (!formats.includes("qr_code")) return null;
+    }
+    return new BD({ formats: ["qr_code"] });
+  } catch {
+    return null;
+  }
+}
+
 type Labels = { scan: string; pointCamera: string; noCamera: string; close: string };
 
 /** Camera button → full-screen camera that reads the room QR and hands back the code. */
@@ -28,41 +46,54 @@ export function ScanCode({ onCode, labels }: { onCode: (code: string) => void; l
   useEffect(() => {
     if (!open) return;
     let stream: MediaStream | null = null;
-    let frame = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
+    const videoEl = video.current;
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
     (async () => {
       try {
-        const [{ default: jsQR }, s] = await Promise.all([
-          import("jsqr"), // only downloaded when someone actually scans
+        const [detector, s] = await Promise.all([
+          makeNativeDetector(),
           navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false }),
         ]);
         stream = s;
         if (stopped || !video.current) return s.getTracks().forEach((t) => t.stop());
         video.current.srcObject = s;
         await video.current.play();
-        const tick = () => {
+        // prefer hardware-accelerated BarcodeDetector; fall back to lazy-loaded jsqr (130 KB) on Safari/Firefox
+        const jsQR = detector ? null : (await import("jsqr")).default;
+        const scan = async () => {
           const v = video.current;
-          if (stopped || !v || !ctx) return;
+          if (stopped || !v) return;
           if (v.readyState >= 2 && v.videoWidth) {
-            // ponytail: scan a downscaled frame (≤480px) — plenty for a big on-screen QR, much cheaper per frame
-            const k = Math.min(1, 480 / Math.max(v.videoWidth, v.videoHeight));
-            canvas.width = Math.round(v.videoWidth * k);
-            canvas.height = Math.round(v.videoHeight * k);
-            ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-            const hit = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
-            const code = hit && codeFromQr(hit.data);
+            let text: string | null = null;
+            if (detector) {
+              const hits = await detector.detect(v).catch(() => [] as BarcodeHit[]);
+              text = hits[0]?.rawValue ?? null;
+            } else if (jsQR && ctx) {
+              // scan a downscaled frame (≤480px) — plenty for a big on-screen QR, much cheaper per frame
+              const k = Math.min(1, 480 / Math.max(v.videoWidth, v.videoHeight));
+              const w = Math.round(v.videoWidth * k);
+              const h = Math.round(v.videoHeight * k);
+              if (canvas.width !== w || canvas.height !== h) {
+                canvas.width = w;
+                canvas.height = h;
+              }
+              ctx.drawImage(v, 0, 0, w, h);
+              text = jsQR(ctx.getImageData(0, 0, w, h).data, w, h)?.data ?? null;
+            }
+            const code = text && codeFromQr(text);
             if (code) {
               navigator.vibrate?.(40);
               sheet.current?.close();
               return found(code);
             }
           }
-          frame = requestAnimationFrame(tick);
+          if (!stopped) timer = setTimeout(() => void scan(), 150);
         };
-        tick();
+        void scan();
       } catch {
         setError(true); // no camera, permission denied, or not https
       }
@@ -70,8 +101,9 @@ export function ScanCode({ onCode, labels }: { onCode: (code: string) => void; l
 
     return () => {
       stopped = true;
-      cancelAnimationFrame(frame);
+      if (timer) clearTimeout(timer);
       stream?.getTracks().forEach((t) => t.stop());
+      if (videoEl) videoEl.srcObject = null;
     };
   }, [open]);
 

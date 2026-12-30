@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import { ChartColumn, ChevronDown, CircleCheck, Footprints, Medal, RotateCcw, Search, Siren, Trophy, VenetianMask, type LucideIcon } from "lucide-react";
 import { UI, type Lang } from "@/lib/i18n";
 import { most, stats, type PlayerStats, type RoundLog, type RoundResult } from "@/lib/stats";
@@ -29,9 +30,9 @@ const chevron = <ChevronDown className="size-4 shrink-0 text-muted transition-tr
 
 /** End-of-round session stats: tiles, crew-vs-imposter split, awards, two bar charts, table view. */
 export function Stats({ history, lang, onReset }: { history: RoundLog[]; lang: Lang; onReset?: () => void }) {
-  if (!history.length) return null;
+  const s = useMemo(() => (history.length ? stats(history) : null), [history]);
+  if (!s) return null;
   const t = (k: keyof typeof UI) => UI[k][lang];
-  const s = stats(history);
   const decided = s.crewWins + s.imposterWins;
   const top = (f: (p: PlayerStats) => number) => {
     const best = [...s.players].sort((a, b) => f(b) - f(a))[0];
@@ -44,6 +45,7 @@ export function Stats({ history, lang, onReset }: { history: RoundLog[]; lang: L
     { Icon: Siren, label: t("suspected"), p: top((p) => p.votesTaken), value: (p: PlayerStats) => `${p.votesTaken} ${t(p.votesTaken === 1 ? "vote1" : "votes")}` },
   ].filter((a) => a.p);
   const maxPts = Math.max(1, ...s.players.map((p) => p.points));
+  const maxImp = Math.max(1, ...s.players.map((p) => p.imposter));
   const colMax = Object.fromEntries(HEAT.map((k) => [k, Math.max(0, ...s.players.map((p) => p[k]))])) as Record<(typeof HEAT)[number], number>;
   const suspects = [...s.players].filter((p) => p.votesTaken > 0).sort((a, b) => b.votesTaken - a.votesTaken);
   const maxVotes = Math.max(1, ...suspects.map((p) => p.votesTaken));
@@ -191,7 +193,7 @@ export function Stats({ history, lang, onReset }: { history: RoundLog[]; lang: L
                   <span className="flex min-w-0 flex-1 flex-col gap-1">
                     <span className="truncate font-medium">{p.name}</span>
                     <span className="h-2.5 rounded-full bg-tint">
-                      <span className="bar-grow block h-full rounded-full bg-imp" style={{ width: `${(p.imposter / Math.max(1, ...s.players.map((x) => x.imposter))) * 100}%`, animationDelay: `${750 + i * 70}ms` }} />
+                      <span className="bar-grow block h-full rounded-full bg-imp" style={{ width: `${(p.imposter / maxImp) * 100}%`, animationDelay: `${750 + i * 70}ms` }} />
                     </span>
                   </span>
                   <span className="w-8 shrink-0 text-right text-sm font-semibold tabular-nums">{p.imposter}</span>

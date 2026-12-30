@@ -32,7 +32,7 @@ const LOGO: Record<Me["providers"][number], React.ReactNode> = {
   ),
 };
 const NAME = { google: "Google", github: "GitHub", microsoft: "Microsoft" };
-const outline = `flex min-h-12 items-center justify-center gap-3 rounded-full border border-line bg-surface font-semibold disabled:opacity-40 ${press}`;
+const outline = `flex min-h-11 items-center justify-center gap-2.5 rounded-xl border border-divider/70 bg-surface text-sm font-semibold text-ink hover:bg-tint disabled:opacity-40 ${press}`;
 
 /** Email sign-in: address → mailed 6-digit code → signed in. */
 function EmailSignIn({ t, lang }: { t: (k: keyof typeof UI) => string; lang: Lang }) {
@@ -43,6 +43,7 @@ function EmailSignIn({ t, lang }: { t: (k: keyof typeof UI) => string; lang: Lan
   const [error, setError] = useState<keyof typeof UI | null>(null);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -87,7 +88,7 @@ function EmailSignIn({ t, lang }: { t: (k: keyof typeof UI) => string; lang: Lan
         />
       )}
       {error && (
-        <p role="alert" className="text-sm text-imp">
+        <p role="alert" className="text-sm text-danger">
           {t(error)}
         </p>
       )}

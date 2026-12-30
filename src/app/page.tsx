@@ -1,16 +1,16 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { ChartColumnStacked, ChevronDown, CircleHelp, CirclePlus, Eye, Languages, Spade, LogIn, MessagesSquare, PenLine, Scale, Smartphone, Users, VenetianMask, Vote } from "lucide-react";
 import { TopicGrid } from "@/components/TopicGrid";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { CATEGORIES, DEFAULT_CATS, LANGS, UI, type Lang } from "@/lib/i18n";
-import { ScanCode } from "@/components/ScanCode";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { DEFAULT_CATS, LANGS, TOPIC_META, UI, type Lang } from "@/lib/i18n";
 import { Hero } from "@/components/Hero";
 import { Splash } from "@/components/Splash";
 import { TopControls, TopControlsSpace } from "@/components/TopControls";
 import { InstallBanner } from "@/components/Pwa";
-import { answers, earnJokers, exactReview, MAX_CODE_LENGTH, mergeWritten, newRound, packSecret, pick, reviewNotes, spendJokers, uniqueNames, wordHint, type Note, type Review, type Round, type Secret, type Text } from "@/lib/game";
+import { answers, earnJokers, exactReview, MAX_CODE_LENGTH, mergeWritten, newRound, pick, reviewNotes, spendJokers, uniqueNames, wordHint, type Note, type Review, type Round, type Secret, type Text } from "@/lib/game";
 import { WordForm } from "@/components/WordForm";
 import { TurnGuide } from "@/components/TurnGuide";
 import { GuessForm } from "@/components/GuessForm";
@@ -20,9 +20,17 @@ import { SecretCard } from "@/components/SecretCard";
 import { useMe } from "@/lib/authClient";
 import { tally } from "@/lib/vote";
 import { type RoundLog, winners } from "@/lib/stats";
-import { Stats } from "@/components/Stats";
-import { api, errorKey, readSaved, SAVE_KEY, saveIdentity, type Identity } from "@/lib/roomClient";
+import { api, errorKey, readSaved, SAVE_KEY, saveIdentity, saveInitialView, type Identity } from "@/lib/roomClient";
 import { btn, card, field, ghost, heading, press, segmented, stepper, useAi } from "@/lib/ui";
+
+const loadStats = () => import("@/components/Stats").then((m) => m.Stats);
+const Stats = dynamic(loadStats, { ssr: false });
+const ScanCode = dynamic(() => import("@/components/ScanCode").then((m) => m.ScanCode), { ssr: false });
+
+// lazy-load the 1,080-word packs (prefetched right after hydration so offline PWA play works)
+let packsCache: typeof import("@/lib/wordPacks") | null = null;
+let packsPromise: Promise<typeof import("@/lib/wordPacks")> | null = null;
+const loadWordPacks = () => (packsPromise ??= import("@/lib/wordPacks").then((m) => (packsCache = m)));
 
 type Phase = "setup" | "write" | "reveal" | "discuss" | "vote" | "tie" | "guess" | "result";
 type Mode = "packs" | "custom";
@@ -48,7 +56,7 @@ export default function Home() {
   const [imposterCount, setImposterCount] = useState(saved.imposterCount ?? 1);
   const [mode, setMode] = useState<Mode>(saved.mode ?? "packs");
   const [cats, setCats] = useState(
-    saved.cats?.filter((id) => CATEGORIES.some((c) => c.id === id)) ?? DEFAULT_CATS,
+    saved.cats?.filter((id) => TOPIC_META.some((c) => c.id === id)) ?? DEFAULT_CATS,
   );
   const [perPlayer, setPerPlayer] = useState(saved.perPlayer ?? 2);
   const [pool, setPool] = useState<Secret[]>(saved.pool ?? []);
@@ -80,9 +88,12 @@ export default function Home() {
   const [notes, setNotes] = useState<(Note | null)[]>([]);
   const [checking, setChecking] = useState(false);
   const [confirmable, setConfirmable] = useState(""); // corrected draft shown to the player; sending it unchanged = accepted
-  const me = useMe();
   const aiPref = useAi();
+  const me = useMe(aiPref);
   const ai = aiPref && !!me?.user && me.ai; // AI only for signed-in players, their switch on, and not paused by the admin
+  const sessionRef = useRef(0); // incremented on quit() so stale AI responses never pull the player back into a finished round
+  const pendingSaveRef = useRef<string | null>(null);
+  const lastStateKeyRef = useRef<string>("");
   const [myName, setMyName] = useState(saved.myName ?? "");
   const [code, setCode] = useState("");
   const [online, setOnline] = useState<"create" | "join">("create");
@@ -92,13 +103,50 @@ export default function Home() {
 
   useEffect(() => {
     document.documentElement.lang = lang;
-    try {
-      localStorage.setItem(
-        SAVE_KEY,
-        JSON.stringify({ lang, players, imposterCount, mode, cats, perPlayer, hint, pool, used, writing, phase, round, turn, votes, accused, play, myName, history, joker, jokers, queue, lost, rounds, guessOpt, spoken, wordRound, guess, wordLang, earlyVote }),
-      );
-    } catch {}
+  }, [lang]);
+
+  // prefetch word packs & Stats immediately after hydration so sw.js caches them for offline one-phone play
+  useEffect(() => {
+    void loadWordPacks();
+    void loadStats();
+  }, []);
+
+  // write game-state changes immediately; debounce only typing (players / myName)
+  useEffect(() => {
+    const payload = JSON.stringify({ lang, players, imposterCount, mode, cats, perPlayer, hint, pool, used, writing, phase, round, turn, votes, accused, play, myName, history, joker, jokers, queue, lost, rounds, guessOpt, spoken, wordRound, guess, wordLang, earlyVote });
+    const stateKey = JSON.stringify({ lang, imposterCount, mode, cats, perPlayer, hint, pool, used, writing, phase, round, turn, votes, accused, play, history, joker, jokers, queue, lost, rounds, guessOpt, spoken, wordRound, guess, wordLang, earlyVote });
+    if (stateKey !== lastStateKeyRef.current) {
+      lastStateKeyRef.current = stateKey;
+      pendingSaveRef.current = null;
+      try { localStorage.setItem(SAVE_KEY, payload); } catch {}
+      return;
+    }
+    pendingSaveRef.current = payload;
+    const timer = setTimeout(() => {
+      if (pendingSaveRef.current === null) return;
+      try { localStorage.setItem(SAVE_KEY, pendingSaveRef.current); } catch {}
+      pendingSaveRef.current = null;
+    }, 250);
+    return () => clearTimeout(timer);
   }, [lang, players, imposterCount, mode, cats, perPlayer, hint, pool, used, writing, phase, round, turn, votes, accused, play, myName, history, joker, jokers, queue, lost, rounds, guessOpt, spoken, wordRound, guess, wordLang, earlyVote]);
+
+  useEffect(() => {
+    const flush = () => {
+      if (pendingSaveRef.current === null) return;
+      try { localStorage.setItem(SAVE_KEY, pendingSaveRef.current); } catch {}
+      pendingSaveRef.current = null;
+    };
+    const onVis = () => document.visibilityState === "hidden" && flush();
+    addEventListener("pagehide", flush);
+    addEventListener("beforeunload", flush);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      flush();
+      removeEventListener("pagehide", flush);
+      removeEventListener("beforeunload", flush);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, []);
 
   // server + hydration render nothing, so restored state never mismatches the server HTML
   const hydrated = useSyncExternalStore(noop, () => true, () => false);
@@ -149,8 +197,9 @@ export default function Home() {
     setBusy(true);
     setError("");
     try {
-      const r = await api<Identity & { code: string }>(path, body);
+      const r = await api<Identity & { code: string; view?: unknown }>(path, body);
       saveIdentity(r.code, { pid: r.pid, token: r.token });
+      if (r.view) saveInitialView(r.code, r.view);
       router.push(`/r/${r.code}`);
     } catch (e) {
       setError(errText(e));
@@ -159,11 +208,11 @@ export default function Home() {
   };
   const createRoom = () =>
     // the switch as set: the server turns AI on only for a real session (me may not have loaded yet)
-    goOnline("", { name: myName, settings: { imposterCount, mode, cats, perPlayer, hint, joker, ai: aiPref, rounds, guess: guessOpt, lang: W, earlyVote } });
+    goOnline("", { name: myName, used: used.slice(-120), settings: { imposterCount, mode, cats, perPlayer, hint, joker, ai: aiPref, rounds, guess: guessOpt, lang: W, earlyVote } });
   const joinByCode = (c = code) => goOnline(`/${c}`, { type: "join", name: myName });
   const joining = play === "phones" && online === "join";
 
-  const start = () => {
+  const start = async () => {
     // the last game is over (also when starting again from setup): a new game starts with fresh rounds and jokers
     const over = history.length >= rounds;
     const held = over ? [] : jokers; // state updates land after this render, so pass the fresh list on
@@ -175,7 +224,8 @@ export default function Home() {
     const who = uniqueNames(names);
     if (who.some((n, i) => n !== names[i])) setPlayers(who);
     if (mode === "packs") {
-      const s = packSecret(cats, new Set(used));
+      const pickPack = packsCache?.packSecret ?? (await loadWordPacks()).packSecret;
+      const s = pickPack(cats, new Set(used));
       setUsed(used.includes(s.key) ? [s.key] : [...used, s.key]); // already used = every word was played, start over
       return begin(s, held, who);
     }
@@ -190,18 +240,19 @@ export default function Home() {
     setPhase("write");
   };
 
-  // start the AI check while the player pauses (all words filled): "Done" then finds the answer cached on the server
+  // start the AI check while the player pauses (all required fields filled): "Done" then finds the answer cached on the server
   useEffect(() => {
-    if (!ai || phase !== "write" || !shown || !draft.every((d) => d.word.trim()) || JSON.stringify(draft) === confirmable) return;
+    if (!ai || phase !== "write" || !shown || !draft.every((d) => d.word.trim() && (!joker || d.clue.trim())) || JSON.stringify(draft) === confirmable) return;
     const taken = writing.map((s) => s.word as string);
     const timer = setTimeout(() => {
       fetch("/api/words/check", { method: "POST", body: JSON.stringify({ words: draft, taken, lang: W, ai: true }) }).catch(() => {});
     }, 1000);
     return () => clearTimeout(timer);
-  }, [ai, phase, shown, draft, confirmable, writing, W]);
+  }, [ai, phase, shown, draft, joker, confirmable, writing, W]);
 
   // words stay in `writing` until everyone is done, so quitting halfway never leaves a partial pool
   const submitWords = async () => {
+    const snap = sessionRef.current;
     const taken = writing.map((s) => s.word as string);
     setChecking(ai); // signed out: exact checks right here, no round trip and no spinner
     const reviews: Review[] = !ai
@@ -212,6 +263,7 @@ export default function Home() {
       })
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null)) ?? exactReview(draft, taken); // offline → exact checks only
+    if (sessionRef.current !== snap) return; // quit while checking
     setChecking(false);
     // same as one of my own earlier words is "twice", not a clash with someone else
     const mine = reviews.map((r) => (r.problem === "taken" && writing[r.taken].authors.includes(turn) ? { ...r, problem: "twice" as const } : r));
@@ -273,16 +325,23 @@ export default function Home() {
   };
 
   const submitGuess = async (text: string | null) => {
+    const snap = sessionRef.current;
     let correct = false;
     if (text) {
-      setChecking(true);
       const taken = answers(round!.word);
-      const reviews: Review[] =
-        (await fetch("/api/words/check", { method: "POST", body: JSON.stringify({ words: [{ word: text, clue: "" }], taken, lang, ai }) })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null)) ?? exactReview([{ word: text, clue: "" }], taken);
-      correct = reviews[0]?.problem === "taken"; // "same as the secret word", spelling-tolerant with AI
-      setChecking(false);
+      const exact = exactReview([{ word: text, clue: "" }], taken);
+      if (!ai || exact[0]?.problem === "taken") {
+        correct = exact[0]?.problem === "taken";
+      } else {
+        setChecking(true);
+        const reviews: Review[] =
+          (await fetch("/api/words/check", { method: "POST", body: JSON.stringify({ words: [{ word: text, clue: "" }], taken, lang: W, ai: true }) })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null)) ?? exact;
+        if (sessionRef.current !== snap) return; // quit while checking
+        correct = reviews[0]?.problem === "taken"; // "same as the secret word", spelling-tolerant with AI
+        setChecking(false);
+      }
     }
     setGuess(text ? { text, correct } : null);
     finish(accused, votes, correct);
@@ -290,6 +349,8 @@ export default function Home() {
 
   const quit = () => {
     if (!confirm(t("quitConfirm"))) return;
+    sessionRef.current++;
+    setChecking(false);
     // a joker spent on a round that never finished goes back to its holder (in "write" the round is already over)
     if (round?.jokered?.length && ["reveal", "discuss", "vote", "tie", "guess"].includes(phase)) setJokers([...jokers, ...round.jokered.map((i) => names[i])]);
     setWriting([]);
@@ -299,18 +360,19 @@ export default function Home() {
 
   const passScreen = (action: string) => (
     <>
-      <div className="enter">
-        <p className="text-lg text-muted">{t("passTo")}</p>
-        <p className="mt-1 text-5xl font-bold tracking-tight break-words">{names[turn]}</p>
+      <div className="enter max-w-full">
+        <p className="text-base text-muted">{t("passTo")}</p>
+        <p className="font-display mt-1 max-w-full text-5xl font-extrabold tracking-tight wrap-anywhere tiny:text-3xl">{names[turn]}</p>
       </div>
       <button
         onClick={() => setShown(true)}
         aria-label={action}
-        className={`card-back enter mt-2 grid aspect-card w-full max-w-64 short:aspect-square place-items-center rounded-3xl border border-line p-4 text-primary-ink hover:border-primary anim-delay-80 ${press}`}
+        className={`card-back enter relative mt-2 grid aspect-card w-full max-w-64 short:aspect-square tiny:max-w-36 place-items-center rounded-3xl p-4 text-white shadow-card anim-delay-80 ${press}`}
       >
-        <span className="nudge rounded-2xl bg-surface/95 px-6 py-5">
-          {(() => { const Icon = phase === "write" ? PenLine : phase === "vote" ? Vote : Eye; return <Icon className="mx-auto size-12" strokeWidth={1.75} aria-hidden />; })()}
-          <span className="mt-3 block font-semibold">{action}</span>
+        <span aria-hidden className="pointer-events-none absolute inset-3 rounded-2xl border border-white/25" />
+        <span className="nudge relative">
+          {(() => { const Icon = phase === "write" ? PenLine : phase === "vote" ? Vote : Eye; return <Icon className="mx-auto size-11 text-white" strokeWidth={1.75} aria-hidden />; })()}
+          <span className="mt-3 block text-base font-semibold text-white">{action}</span>
         </span>
       </button>
     </>
@@ -337,12 +399,12 @@ export default function Home() {
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-4 pt-safe pb-safe">
-      <header className="mb-6 flex items-center justify-between gap-3 short:mb-3 tiny:mb-1">
+      <header className={`${phase === "setup" ? "mb-1" : "mb-5 short:mb-3 tiny:mb-1"} flex items-center justify-between gap-3`}>
         {phase === "setup" ? (
           <span />
         ) : phase === "result" ? (
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Imposter</h1>
+            <h1 className="font-display text-2xl font-extrabold tracking-tight text-primary-ink">Imposter</h1>
             <p className="text-sm text-muted">{t("tagline")}</p>
           </div>
         ) : (
@@ -353,42 +415,42 @@ export default function Home() {
         )}
         <TopControlsSpace />
       </header>
-      <TopControls lang={lang} setLang={setLang} />
+      <TopControls lang={lang} setLang={setLang} prefetch />
       {phase === "setup" && <InstallBanner lang={lang} /> /* start screen only: never pushes a round's screens down */}
 
       {phase === "setup" && (
         <div key="setup" className="enter flex flex-1 flex-col gap-4">
-          <div className="-mt-4 mb-2 text-center">
+          <div className="-mt-6 mb-1 text-center">
             <Hero lang={lang} /> {/* decorative flavor word: matches the app's own language, not the (possibly different) word language */}
-            <h1 className="mt-3 text-5xl font-bold tracking-tight text-primary-ink">Imposter</h1>
-            <p className="mt-1 text-lg text-muted">{t("tagline")}</p>
+            <h1 className="font-display mt-2 text-5xl font-extrabold tracking-tight text-primary-ink">Imposter</h1>
+            <p className="mt-1 text-base text-muted">{t("tagline")}</p>
           </div>
-          {/* the rules in three lines: open on the very first visit, one tap away after that */}
-          <details open={!saved.players} className={`${card} group py-3`}>
-            <summary className="summary-plain flex min-h-11 items-center justify-between gap-2 font-semibold">
-              <span className="flex items-center gap-2">
-                <CircleHelp className="size-5 text-primary-ink" aria-hidden /> {t("howItWorks")}
-              </span>
-              <ChevronDown className="size-5 shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden />
-            </summary>
-            <ol className="mt-2 flex flex-col gap-3 pb-1">
-              {(["step1", "step2", "step3"] as const).map((k, i) => (
-                <li key={k} className="flex gap-3">
-                  <span className="grid size-7 shrink-0 place-items-center rounded-full bg-primary-dark text-sm font-bold text-on-primary">{i + 1}</span>
-                  <span>{t(k)}</span>
-                </li>
-              ))}
-            </ol>
-          </details>
           {segmented(
             [
-              { id: "pass" as Play, label: <><Smartphone className="size-5 shrink-0" aria-hidden />{t("onePhone")}</> },
-              { id: "phones" as Play, label: <><Users className="size-5 shrink-0" aria-hidden />{t("everyPhone")}</> },
+              { id: "pass" as Play, label: <><Smartphone className="size-4 shrink-0" aria-hidden />{t("onePhone")}</> },
+              { id: "phones" as Play, label: <><Users className="size-4 shrink-0" aria-hidden />{t("everyPhone")}</> },
             ],
             play,
             setPlay,
           )}
           {play === "pass" && <p className="-mt-2 px-2 text-center text-sm text-muted">{t("passHelp")}</p> /* rooms explain themselves in their card */}
+          {/* the rules in three short lines: open on the very first visit, one tap away after that */}
+          <details open={!saved.players} className={`${card} group py-2.5`}>
+            <summary className="summary-plain flex min-h-10 items-center justify-between gap-2 text-sm font-semibold text-ink">
+              <span className="flex items-center gap-2">
+                <CircleHelp className="size-4 text-primary-ink" aria-hidden /> {t("howItWorks")}
+              </span>
+              <ChevronDown className="size-4 shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden />
+            </summary>
+            <ol className="mt-2 flex flex-col gap-2 pb-1 text-sm text-muted">
+              {(["step1", "step2", "step3"] as const).map((k, i) => (
+                <li key={k} className="flex items-baseline gap-2.5">
+                  <span className="font-display w-4 shrink-0 text-sm font-bold text-primary-ink tabular-nums">{i + 1}</span>
+                  <span>{t(k)}</span>
+                </li>
+              ))}
+            </ol>
+          </details>
 
           {play === "pass" ? (
             <section className={card}>
@@ -404,9 +466,11 @@ export default function Home() {
                   <li key={i} className="enter flex items-center gap-3 border-b border-divider/30 last:border-0">
                     <input
                       value={p}
+                      maxLength={24}
+                      aria-label={`${t("playerName")} ${i + 1}`}
                       placeholder={`${t("playerName")} ${i + 1}`}
                       onChange={(e) => editPlayers(players.map((x, j) => (j === i ? e.target.value : x)))}
-                      className="min-w-0 flex-1 bg-transparent py-3 text-lg outline-none placeholder:text-divider focus-visible:outline-none"
+                      className="min-w-0 flex-1 rounded-lg bg-transparent py-3 text-lg outline-none placeholder:text-divider focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                     />
                     <button
                       onClick={() => editPlayers(players.filter((_, j) => j !== i))}
@@ -428,6 +492,7 @@ export default function Home() {
                 value={myName}
                 maxLength={24}
                 autoComplete="nickname"
+                aria-label={t("yourName")}
                 placeholder={t("yourName")}
                 onChange={(e) => setMyName(e.target.value)}
                 className={`${field} font-semibold`}
@@ -568,7 +633,7 @@ export default function Home() {
                   <div className="flex w-full items-baseline justify-between">
                     <span>{t("topics")}</span>
                     <span key={cats.length} className="pop inline-block text-sm text-muted tabular-nums">
-                      {cats.length} / {CATEGORIES.length}
+                      {cats.length} / {TOPIC_META.length}
                     </span>
                   </div>
                   <TopicGrid lang={lang} cats={cats} onChange={setCats} />
@@ -595,16 +660,16 @@ export default function Home() {
             </>
           )}
 
-          <div className="sticky bottom-0 z-20 -mx-4 mt-auto bg-gradient-to-t from-canvas from-70% to-transparent px-4 pt-6 pb-safe">
+          <div className="sticky bottom-0 z-20 -mx-4 mt-auto bg-gradient-to-t from-canvas from-70% to-transparent px-4 pt-5 pb-safe">
             {play === "pass" ? (
-              <button onClick={start} disabled={!canStart} className={`${btn} shadow-lg shadow-primary-dark/25`}>
+              <button onClick={start} disabled={!canStart} className={btn}>
                 {canStart ? t("start") : players.length < 3 ? t("minPlayers") : t("pickTopic")}
               </button>
             ) : joining ? (
               <button
                 onClick={() => joinByCode()}
                 disabled={busy || code.length < 4 || !myName.trim()}
-                className={`${btn} shadow-lg shadow-primary-dark/25`}
+                className={btn}
               >
                 {!myName.trim() ? t("yourName") : <><LogIn className="size-5 shrink-0" aria-hidden />{t("join")}</>}
               </button>
@@ -612,7 +677,7 @@ export default function Home() {
               <button
                 onClick={createRoom}
                 disabled={busy || !myName.trim() || (mode === "packs" && !cats.length)}
-                className={`${btn} shadow-lg shadow-primary-dark/25`}
+                className={btn}
               >
                 {!myName.trim() ? t("yourName") : mode === "packs" && !cats.length ? t("pickTopic") : <><CirclePlus className="size-5 shrink-0" aria-hidden />{t("createRoom")}</>}
               </button>
@@ -666,7 +731,7 @@ export default function Home() {
       )}
 
       {phase === "discuss" && round && (
-        <div key="discuss" className="flex flex-1 flex-col items-center justify-center gap-5 text-center">
+        <div key="discuss" className="flex flex-1 flex-col items-center justify-center gap-5 text-center short:gap-3 tiny:gap-2">
           <p className="text-sm text-muted">
             {t("round")} {history.length + 1} / {rounds}
           </p>
@@ -686,12 +751,12 @@ export default function Home() {
                   setSpoken(0);
                   setWordRound(wordRound + 1);
                 }}
-                className={`${ghost} flex items-center justify-center gap-2 border border-line`}
+                className={`${ghost} flex items-center justify-center gap-2 border border-divider/70 bg-surface`}
               >
                 <MessagesSquare className="size-5 shrink-0" aria-hidden /> {t("moreWords")}
               </button>
             )}
-            <button onClick={startVote} className={`${spoken >= players.length ? btn : `${ghost} border border-line`} flex items-center justify-center gap-2`}>
+            <button onClick={startVote} className={`${spoken >= players.length ? btn : `${ghost} border border-divider/70 bg-surface`} flex items-center justify-center gap-2`}>
               <Vote className="size-5 shrink-0" aria-hidden /> {t("vote")}
             </button>
             <button
@@ -716,7 +781,7 @@ export default function Home() {
             <div className="enter flex w-full flex-col gap-4">
               <div>
                 <p className="text-lg text-muted">{names[turn]}</p>
-                <h2 className="text-3xl font-bold tracking-tight">{t("whoIs")}</h2>
+                <h2 className="font-display text-3xl font-bold tracking-tight">{t("whoIs")}</h2>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {names.map((n, i) =>
@@ -740,7 +805,7 @@ export default function Home() {
       {phase === "tie" && round && (
         <div key="tie" className="flex flex-1 flex-col items-center justify-center gap-5 text-center">
           <Scale className="pop size-16 text-primary-ink" strokeWidth={1.5} aria-hidden />
-          <h2 className="enter text-4xl font-bold tracking-tight">{t("tie")}</h2>
+          <h2 className="font-display enter text-4xl font-extrabold tracking-tight">{t("tie")}</h2>
           <p className="enter max-w-xs text-muted anim-delay-80">{t("tieHelp")}</p>
           <ul className="enter flex w-full flex-col gap-2 anim-delay-140">
             {tally(votes, players.length)
@@ -783,7 +848,7 @@ export default function Home() {
           <div className="enter flex flex-col gap-3 anim-delay-340">
             {history.length >= rounds ? (
               <>
-                <p className="pop mt-4 text-3xl font-bold tracking-tight">{t("gameOver")}</p>
+                <p className="font-display pop mt-4 text-3xl font-extrabold tracking-tight">{t("gameOver")}</p>
                 <p className="text-lg text-primary-ink">{((w) => t(w.length > 1 ? "winGameTie" : "winsGame").replace("{name}", new Intl.ListFormat(lang).format(w)))(winners(history))}</p>
                 <button
                   onClick={start}

@@ -1,6 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { aiEnabled, allowAi, setAiEnabled } from "./rateLimit.ts";
+import { aiEnabled, allow, allowAi, setAiEnabled } from "./rateLimit.ts";
+
+test("allow enforces per-minute limit atomically under concurrent bursts", async () => {
+  const k = `burst-${Math.random()}`;
+  const results = await Promise.all(Array.from({ length: 10 }, () => allow(k, 3)));
+  assert.equal(results.filter(Boolean).length, 3);
+  assert.equal(results.filter((r) => !r).length, 7);
+});
 
 test("AI limit: per client per minute, plus one daily budget for everyone", async () => {
   const k = `t${Math.random()}`;

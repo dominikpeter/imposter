@@ -19,3 +19,9 @@ test("AI gate: admin switch off → explain refuses, word checks fall back to ex
     await setAiEnabled(true);
   }
 });
+
+test("AI gate: exact duplicate short-circuits immediately even when signed in", async () => {
+  const r = await checkWords([{ word: "  pizza ", clue: "" }], ["Pizza"], "en", "u-exact");
+  assert.equal(r[0].problem, "taken");
+  assert.equal(r[0].word, "pizza");
+});

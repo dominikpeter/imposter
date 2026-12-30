@@ -1,10 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque } from "next/font/google";
-import Script from "next/script";
 import "./globals.css";
-import { ServiceWorker } from "@/components/Pwa";
+import { ServiceWorker } from "@/components/ServiceWorker";
 
-const bricolage = Bricolage_Grotesque({ variable: "--font-bricolage", subsets: ["latin", "latin-ext"] });
+const bricolage = Bricolage_Grotesque({ variable: "--font-bricolage", subsets: ["latin"] });
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://whoislying.ch"), // absolute URLs for link previews (WhatsApp, iMessage, Slack)
@@ -29,9 +28,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${bricolage.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
-        <Script id="theme" strategy="beforeInteractive">
-          {themeScript}
-        </Script>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className="min-h-full flex flex-col font-sans">
         {children}
