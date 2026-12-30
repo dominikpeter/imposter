@@ -47,6 +47,7 @@ test("every phone: create, join by link, private cards, vote, result on all phon
   await expect(host.getByRole("button", { name: /Start game/ })).toBeEnabled();
   await host.getByRole("button", { name: /Start game/ }).click();
 
+  await expect(host.getByRole("button", { name: "I'm ready" })).toBeDisabled();
   const cards = await Promise.all(phones.map(readCard));
   expect(cards.filter((c) => c === null)).toHaveLength(1);
   expect(new Set(cards.filter(Boolean)).size).toBe(1);
@@ -56,6 +57,13 @@ test("every phone: create, join by link, private cards, vote, result on all phon
   const late = await phone(browser);
   await late.goto(`/r/${code}`);
   await expect(late.getByText("This game already started.")).toBeVisible();
+
+  // reveal → hide again → "I'm ready" stays enabled and works even while the card is face-down
+  await expect(host.getByRole("button", { name: "I'm ready" })).toBeEnabled();
+  const cardEl = host.getByText("IMPOSTER", { exact: true }).or(host.getByTestId("word"));
+  await cardEl.click(); // flip the card back face-down
+  await expect(host.getByRole("button", { name: "Tap to reveal" })).toBeVisible();
+  await expect(host.getByRole("button", { name: "I'm ready" })).toBeEnabled();
 
   // everyone confirms they've seen their card → the discussion starts by itself
   for (const p of phones) await p.getByRole("button", { name: "I'm ready" }).click();

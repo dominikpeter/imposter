@@ -82,7 +82,8 @@ export function Coffee({ lang, thanks }: { lang: Lang; thanks: boolean }) {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (customOk) pay("custom", { chf });
+          if (busy || !customOk) return;
+          pay("custom", { chf });
         }}
         className="flex gap-2"
       >
@@ -107,7 +108,7 @@ export function Coffee({ lang, thanks }: { lang: Lang; thanks: boolean }) {
         </button>
       </form>
       {failed && (
-        <p role="alert" className="text-sm text-imp">
+        <p role="alert" className="text-sm text-danger">
           {t("coffeeFailed")}
         </p>
       )}

@@ -21,16 +21,39 @@ export class ApiError extends Error {}
 
 export const SAVE_KEY = "imposter:v1"; // the one-phone game's saved state; rooms read/write only its `lang`
 
-export async function api<T>(path: string, body?: unknown, id?: Identity | null): Promise<T> {
+function makeSignal(signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(10_000);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+export async function api<T>(path: string, body?: unknown, id?: Identity | null, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`/api/rooms${path}`, {
     method: body === undefined ? "GET" : "POST",
     headers: body === undefined ? { "x-pid": id?.pid ?? "", "x-token": id?.token ?? "" } : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store",
+    signal: makeSignal(signal),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(data.error ?? "offline");
   return data as T;
+}
+
+/** GET room view alongside raw JSON text so idle polls with identical state trigger zero re-renders. */
+export async function apiText<T>(path: string, id?: Identity | null, signal?: AbortSignal): Promise<{ text: string; data: T }> {
+  const res = await fetch(`/api/rooms${path}`, {
+    method: "GET",
+    headers: { "x-pid": id?.pid ?? "", "x-token": id?.token ?? "" },
+    cache: "no-store",
+    signal: makeSignal(signal),
+  });
+  const text = await res.text();
+  let data: Record<string, unknown> = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {}
+  if (!res.ok) throw new ApiError(String(data.error ?? "offline"));
+  return { text, data: data as T };
 }
 
 /** A room API error code as the i18n key of the message players see (anything unknown: connection problem). */

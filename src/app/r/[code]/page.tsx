@@ -1,43 +1,47 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { Check, CircleCheck, Crown, Eye, Lock, MessagesSquare, Rocket, Scale, Share2, VenetianMask, Vote } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { UI, type Lang } from "@/lib/i18n";
 import { TopControls, TopControlsSpace } from "@/components/TopControls";
-import { reviewNotes, speakerAt, type Draft, type Note, type Review, type Text } from "@/lib/game";
-import { WordForm } from "@/components/WordForm";
-import { ExplainWord } from "@/components/ExplainWord";
+import { cleanCode, reviewNotes, speakerAt, type Draft, type Note, type Review, type Text } from "@/lib/game";
 import { SecretCard } from "@/components/SecretCard";
-import { VoteTimeline } from "@/components/VoteTimeline";
 import type { View } from "@/lib/room";
-import { Stats } from "@/components/Stats";
-import { TurnGuide } from "@/components/TurnGuide";
-import { GuessForm } from "@/components/GuessForm";
-import { Verdict } from "@/components/Verdict";
 import { RoomSettings } from "@/components/RoomSettings";
 import { winners } from "@/lib/stats";
-import { api, errorKey, loadIdentity, readSaved, saveIdentity, writeSaved, type Identity } from "@/lib/roomClient";
+import { api, apiText, errorKey, loadIdentity, readSaved, saveIdentity, writeSaved, type Identity } from "@/lib/roomClient";
 import { btn, card, field, ghost, press } from "@/lib/ui";
+
+const WordForm = dynamic(() => import("@/components/WordForm").then((m) => m.WordForm), { ssr: false });
+const ExplainWord = dynamic(() => import("@/components/ExplainWord").then((m) => m.ExplainWord), { ssr: false });
+const VoteTimeline = dynamic(() => import("@/components/VoteTimeline").then((m) => m.VoteTimeline), { ssr: false });
+const Stats = dynamic(() => import("@/components/Stats").then((m) => m.Stats), { ssr: false });
+const TurnGuide = dynamic(() => import("@/components/TurnGuide").then((m) => m.TurnGuide), { ssr: false });
+const GuessForm = dynamic(() => import("@/components/GuessForm").then((m) => m.GuessForm), { ssr: false });
+const Verdict = dynamic(() => import("@/components/Verdict").then((m) => m.Verdict), { ssr: false });
 
 const noop = () => () => {};
 const POLL_MS = 1500;
-
+const BACKOFF_MS = 5000;
 
 export default function Room() {
-  const code = useParams<{ code: string }>().code.toUpperCase();
+  const code = cleanCode(useParams<{ code: string }>().code);
   const router = useRouter();
   // server + hydration render nothing, so localStorage-derived state never mismatches
   const hydrated = useSyncExternalStore(noop, () => true, () => false);
-  const [lang, setLangState] = useState<Lang>(() => (typeof window === "undefined" ? "en" : (readSaved<{ lang: Lang }>().lang ?? "en")));
+  const [saved] = useState(() => (typeof window === "undefined" ? {} : readSaved<{ lang: Lang; myName: string }>()));
+  const [lang, setLangState] = useState<Lang>(saved.lang ?? "en");
   const [id, setId] = useState<Identity | null>(() => (typeof window === "undefined" ? null : loadIdentity(code)));
   const [v, setV] = useState<View | null>(null);
   const [err, setErr] = useState("");
-  const [name, setName] = useState(() => (typeof window === "undefined" ? "" : (readSaved<{ myName: string }>().myName ?? "")));
+  const [name, setName] = useState(saved.myName ?? "");
   const [draft, setDraft] = useState<Draft[]>([]);
   const [notes, setNotes] = useState<(Note | null)[]>([]);
   const [confirmable, setConfirmable] = useState(""); // corrected draft shown; sending it unchanged = accepted
   const [shown, setShown] = useState(false);
+  const [seen, setSeen] = useState(false); // revealed at least once this phase: "I'm ready" stays enabled after hiding again
   const [busy, setBusy] = useState(false);
   const [qr, setQr] = useState("");
   const [copied, setCopied] = useState(false);
@@ -48,36 +52,85 @@ export default function Room() {
   const f = (k: keyof typeof UI, name: string) => t(k).replace("{name}", name);
   const tx = (x: Text) => (typeof x === "string" ? x : x[L]);
   const tw = (x: Text) => (typeof x === "string" ? x : x[W]); // words and word hints
-  const setLang = (l: Lang) => {
+  const setLang = useCallback((l: Lang) => {
     setLangState(l);
     writeSaved({ lang: l });
-  };
+  }, []);
   const url = typeof window === "undefined" ? "" : `${location.origin}/r/${code}`;
 
-  // a room that isn't there never comes back (codes are random): stop polling it, since every miss counts
-  // against this network's join limit (api/rooms/[code] GET) and would lock out everyone else on the same Wi-Fi
+  // stop polling on terminal errors / dead-end screens; ignore stale poll responses racing with mutations
   const gone = useRef(false);
-  const refresh = useCallback(async () => {
-    try {
-      setV(await api<View>(`/${code}`, undefined, id));
-      setErr("");
-      gone.current = false;
-    } catch (e) {
-      setErr((e as Error).message);
-      gone.current = (e as Error).message === "not_found";
-    }
-  }, [code, id]);
+  const lastJsonRef = useRef("");
+  const seqRef = useRef(0);
+  const ctrlRef = useRef<AbortController | null>(null);
 
-  // poll while visible; refresh right away when the phone wakes up
+  const applyView = useCallback((next: View, raw?: string) => {
+    const serialized = raw ?? JSON.stringify(next);
+    if (next.me < 0 && next.phase !== "lobby") gone.current = true;
+    if (serialized === lastJsonRef.current) return;
+    lastJsonRef.current = serialized;
+    setV(next);
+  }, []);
+
+  const refresh = useCallback(async (signal?: AbortSignal): Promise<number> => {
+    const seq = ++seqRef.current;
+    try {
+      const { text, data } = await apiText<View>(`/${code}`, id, signal);
+      if (seq !== seqRef.current) return POLL_MS;
+      applyView(data, text);
+      setErr("");
+      if (data.me >= 0 || data.phase === "lobby") gone.current = false;
+      return POLL_MS;
+    } catch (e) {
+      if ((e as Error).name === "AbortError" || seq !== seqRef.current) return POLL_MS;
+      const msg = (e as Error).message;
+      setErr(msg);
+      if (msg === "not_found" || msg === "no_storage") {
+        gone.current = true;
+        return 0;
+      }
+      return msg === "rate_limited" || msg === "offline" ? BACKOFF_MS : POLL_MS;
+    }
+  }, [code, id, applyView]);
+
+  // chained timeout (never piles up overlapping polls), paused while hidden, stopped on terminal screens
   useEffect(() => {
-    const tick = () => document.visibilityState === "visible" && !gone.current && refresh();
-    const first = setTimeout(refresh, 0); // always load once, even if opened in a background tab
-    const timer = setInterval(tick, POLL_MS);
-    document.addEventListener("visibilitychange", tick);
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    gone.current = false;
+
+    const schedule = (delay: number) => {
+      if (!active || gone.current || delay <= 0 || document.visibilityState !== "visible") return;
+      timer = setTimeout(loop, delay);
+    };
+    const loop = async () => {
+      if (!active || gone.current || document.visibilityState !== "visible") return;
+      ctrlRef.current?.abort();
+      const ctrl = new AbortController();
+      ctrlRef.current = ctrl;
+      const next = await refresh(ctrl.signal);
+      schedule(next);
+    };
+    const onVis = () => {
+      if (timer) clearTimeout(timer);
+      if (document.visibilityState === "visible" && !gone.current) void loop();
+    };
+
+    // always load once on mount, even if opened in a background tab
+    timer = setTimeout(() => {
+      if (!active || gone.current) return;
+      ctrlRef.current?.abort();
+      const first = new AbortController();
+      ctrlRef.current = first;
+      void refresh(first.signal).then(schedule);
+    }, 0);
+
+    document.addEventListener("visibilitychange", onVis);
     return () => {
-      clearTimeout(first);
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
+      active = false;
+      if (timer) clearTimeout(timer);
+      ctrlRef.current?.abort();
+      document.removeEventListener("visibilitychange", onVis);
     };
   }, [refresh]);
 
@@ -85,8 +138,9 @@ export default function Room() {
     document.documentElement.lang = lang;
   }, [lang]);
 
-  // the QR code only shows in the lobby: load the library there, not for every phone mid-game
-  const inLobby = v?.phase === "lobby";
+  const joined = !!v && v.me >= 0;
+  // the QR code only shows in the lobby once joined: don't download qrcode on the join screen
+  const inLobby = joined && v?.phase === "lobby";
   useEffect(() => {
     if (!url || !inLobby || qr) return;
     import("qrcode")
@@ -94,12 +148,14 @@ export default function Room() {
       .then(setQr, () => {});
   }, [url, inLobby, qr]);
 
-  // new phase or round → hide the card again, fresh word fields
+  // new phase or round → hide the card again, reset seen/confirmable, fresh word fields
   const phaseKey = v ? `${v.phase}-${v.roundNo}-${v.missing}` : ""; // missing changes when someone clashes with my word
   const [seenPhase, setSeenPhase] = useState("");
   if (phaseKey !== seenPhase) {
     setSeenPhase(phaseKey);
     setShown(false);
+    setSeen(false);
+    setConfirmable("");
     // same round, one more word needed (clash) → keep what's already typed
     const sameRound = v && seenPhase.startsWith(`${v.phase}-${v.roundNo}-`);
     if (v?.phase === "write") setDraft(Array.from({ length: v.missing }, (_, i) => (sameRound && draft[i]) || { word: "", clue: "" }));
@@ -109,8 +165,14 @@ export default function Room() {
   const send = async (body: object) => {
     setBusy(true);
     try {
-      await api(`/${code}`, { ...id, ...body });
-      await refresh();
+      const res = await api<{ view?: View } | undefined>(`/${code}`, { ...id, ...body });
+      if (res?.view) {
+        seqRef.current++; // supersede any poll started before this mutation
+        applyView(res.view);
+        setErr("");
+      } else {
+        await refresh();
+      }
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -121,26 +183,33 @@ export default function Room() {
   // in a room, AI follows the room (host signed in, AI on), not the player's own account; the server looks the word up itself
   const explain = () => api<{ text: string | null }>(`/${code}`, { ...id, type: "explain", lang: L }).then((d) => d.text, () => null);
 
-  // start the room's AI check while the player pauses (all words filled): "Done" then finds it cached on the server
+  // start the room's AI check while the player pauses (all required fields filled): "Done" then finds it cached on the server
   const aiRoom = !!v?.settings.ai && v.phase === "write" && !v.iDone;
+  const jokerOn = !!v?.settings.joker;
   useEffect(() => {
-    if (!aiRoom || !draft.length || !draft.every((d) => d.word.trim()) || JSON.stringify(draft) === confirmable) return;
+    if (!aiRoom || !draft.length || !draft.every((d) => d.word.trim() && (!jokerOn || d.clue.trim())) || JSON.stringify(draft) === confirmable) return;
     const timer = setTimeout(() => api(`/${code}`, { ...id, type: "precheck", words: draft, lang: W }).catch(() => {}), 1000);
     return () => clearTimeout(timer);
-  }, [aiRoom, draft, confirmable, code, id, W]);
+  }, [aiRoom, jokerOn, draft, confirmable, code, id, W]);
 
   const submitWords = async () => {
     setBusy(true);
     try {
       const confirm = JSON.stringify(draft) === confirmable;
-      const r = await api<{ reviews?: Review[] }>(`/${code}`, { ...id, type: "words", words: draft, lang: W, confirm });
-      if (r.reviews) {
+      const r = await api<{ reviews?: Review[]; view?: View } | undefined>(`/${code}`, { ...id, type: "words", words: draft, lang: W, confirm });
+      if (r?.reviews) {
         const { fixed, notes } = reviewNotes(draft, r.reviews);
         setDraft(fixed);
         setNotes(notes);
         setConfirmable(notes.every((n) => n === null || n === "corrected") ? JSON.stringify(fixed) : "");
+        await refresh();
+      } else if (r?.view) {
+        seqRef.current++;
+        applyView(r.view);
+        setErr("");
+      } else {
+        await refresh();
       }
-      await refresh();
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -174,7 +243,6 @@ export default function Room() {
   if (!hydrated) return <main className="flex-1" />; // no start-screen splash here: the room layout differs, it would jump
 
   const errMsg = err ? t(errorKey(err)) : "";
-  const joined = !!v && v.me >= 0;
   const names = v?.players ?? [];
   const hostName = v ? names[v.hostIndex] : "";
 
@@ -217,13 +285,17 @@ export default function Room() {
     v?.card &&
     (!shown ? (
       <button
-        onClick={() => setShown(true)}
+        onClick={() => {
+          setShown(true);
+          setSeen(true);
+        }}
         aria-label={t("tapReveal")}
-        className={`card-back enter grid aspect-card w-full max-w-64 short:aspect-square place-items-center self-center rounded-3xl border border-line p-4 text-primary-ink hover:border-primary ${press}`}
+        className={`card-back enter relative grid aspect-card w-full max-w-64 short:aspect-square tiny:max-w-36 place-items-center self-center rounded-3xl p-4 text-white shadow-card ${press}`}
       >
-        <span className="rounded-2xl bg-surface/95 px-6 py-5">
-          <Eye className="mx-auto size-12" strokeWidth={1.75} aria-hidden />
-          <span className="mt-3 block font-semibold">{t("tapReveal")}</span>
+        <span aria-hidden className="pointer-events-none absolute inset-3 rounded-2xl border border-white/25" />
+        <span className="relative">
+          <Eye className="mx-auto size-11 text-white" strokeWidth={1.75} aria-hidden />
+          <span className="mt-3 block text-base font-semibold text-white">{t("tapReveal")}</span>
         </span>
       </button>
     ) : (
@@ -268,11 +340,12 @@ export default function Room() {
       {v && !joined && v.phase === "lobby" && (
         <div key="join" className="enter flex flex-1 flex-col justify-center gap-4 text-center short:gap-2">
           <p className="flex items-center justify-center gap-1.5 text-muted"><Crown className="size-4" aria-hidden /> {hostName}</p>
-          <h1 className="text-4xl font-bold tracking-tight short:text-3xl">{t("joinTitle")}</h1>
+          <h1 className="font-display text-4xl font-extrabold tracking-tight short:text-3xl">{t("joinTitle")}</h1>
           <p className="font-mono text-3xl font-bold tracking-code text-primary-ink">{code}</p>
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              if (busy || !name.trim()) return;
               join();
             }}
             className="mt-4 flex flex-col gap-3 short:mt-2"
@@ -282,6 +355,7 @@ export default function Room() {
               value={name}
               maxLength={24}
               autoComplete="nickname"
+              aria-label={t("yourName")}
               placeholder={t("yourName")}
               onChange={(e) => setName(e.target.value)}
               className={`${field} text-center font-semibold`}
@@ -313,7 +387,7 @@ export default function Room() {
             )}
             <p className="font-mono text-4xl font-bold tracking-code text-primary-ink">{code}</p>
             <div className="flex flex-wrap justify-center gap-2">
-              <button onClick={share} className={`${ghost} border border-line`}>
+              <button onClick={share} className={`${ghost} border border-divider/70 bg-surface`}>
                 <span className="flex items-center gap-2">{copied ? <Check className="size-5 shrink-0" aria-hidden /> : <Share2 className="size-5 shrink-0" aria-hidden />}{t(copied ? "copied" : "share")}</span>
               </button>
               {/* straight into a WhatsApp chat with a ready-made invite (wa.me works on phones and desktop) */}
@@ -321,7 +395,7 @@ export default function Room() {
                 href={`https://wa.me/?text=${encodeURIComponent(`${f("invite", code)} ${url}`)}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={`${ghost} flex items-center gap-2 border border-line`}
+                className={`${ghost} flex items-center gap-2 border border-divider/70 bg-surface`}
               >
                 <WhatsAppIcon /> {t("whatsapp")}
               </a>
@@ -347,7 +421,7 @@ export default function Room() {
           <RoomSettings settings={v.settings} lang={L} />
           <div className="sticky bottom-0 z-20 -mx-4 mt-auto bg-gradient-to-t from-canvas from-70% to-transparent px-4 pt-6 pb-safe">
             {v.isHost ? (
-              <button onClick={() => send({ type: "start" })} disabled={busy || names.length < 3} className={`${btn} shadow-lg shadow-primary-dark/25`}>
+              <button onClick={() => send({ type: "start" })} disabled={busy || names.length < 3} className={btn}>
                 {names.length < 3 ? t("needThree") : <><Rocket className="size-5 shrink-0" aria-hidden />{t("start")}</>}
               </button>
             ) : (
@@ -382,13 +456,20 @@ export default function Room() {
 
       {joined && v.phase === "reveal" && (
         <div key="reveal" className="flex flex-1 flex-col justify-center gap-6 text-center short:gap-3 tiny:gap-2">
-          <p className="enter text-lg text-muted tiny:hidden">{t("keepSecret")}</p>
+          <p className="enter text-base leading-relaxed text-muted tiny:hidden">{t("keepSecret")}</p>
           {theCard()}
           {shown && v.card && !v.card.imposter && v.settings.ai && <ExplainWord word={tw(v.card.word)} lang={L} explain={explain} />}
           {/* side by side on a phone turned sideways: plenty of width, little height */}
           <div className="flex flex-col gap-3 tiny:flex-row tiny:items-center tiny:gap-2">
             {!v.iReady ? (
-              <button onClick={() => send({ type: "ready" })} disabled={busy || !shown} className={`${btn} enter anim-delay-200 tiny:flex-1`}>
+              <button
+                onClick={() => {
+                  setShown(false);
+                  void send({ type: "ready" });
+                }}
+                disabled={busy || !seen}
+                className={`${btn} enter anim-delay-200 tiny:flex-1`}
+              >
                 <Check className="size-5 shrink-0" aria-hidden /> {t("ready")}
               </button>
             ) : (
@@ -415,11 +496,12 @@ export default function Room() {
             wordRound={v.wordRound}
             me={v.me}
             canAdvance={v.isHost || speakerAt(v.starter, v.spoken, names.length) === v.me}
+            disabled={busy}
             onSaid={() => send({ type: "spoke" })}
             lang={L}
           />
           {suspectPicker}
-          <button onClick={() => setShown(!shown)} className={`${ghost} border border-line`}>
+          <button onClick={() => setShown(!shown)} className={`${ghost} border border-divider/70 bg-surface`}>
             <span className="flex items-center gap-2"><Eye className="size-5 shrink-0" aria-hidden /> {t("myCard")}</span>
           </button>
           {shown && theCard()}
@@ -428,11 +510,11 @@ export default function Room() {
             {v.isHost ? (
               <>
                 {v.spoken >= names.length && (
-                  <button onClick={() => send({ type: "moreWords" })} disabled={busy} className={`${ghost} flex items-center justify-center gap-2 border border-line`}>
+                  <button onClick={() => send({ type: "moreWords" })} disabled={busy} className={`${ghost} flex items-center justify-center gap-2 border border-divider/70 bg-surface`}>
                     <MessagesSquare className="size-5 shrink-0" aria-hidden /> {t("moreWords")}
                   </button>
                 )}
-                <button onClick={() => send({ type: "startVote" })} disabled={busy} className={`${v.spoken >= names.length ? btn : `${ghost} border border-line`} flex items-center justify-center gap-2`}>
+                <button onClick={() => send({ type: "startVote" })} disabled={busy} className={`${v.spoken >= names.length ? btn : `${ghost} border border-divider/70 bg-surface`} flex items-center justify-center gap-2`}>
                   <Vote className="size-5 shrink-0" aria-hidden /> {t("vote")}
                 </button>
                 <button onClick={() => send({ type: "skipVote" })} disabled={busy} className={`${ghost} text-muted`}>
@@ -456,7 +538,7 @@ export default function Room() {
             </div>
           ) : (
             <div className="enter flex flex-col gap-4">
-              <h2 className="text-3xl font-bold tracking-tight">{t("whoIs")}</h2>
+              <h2 className="font-display text-3xl font-bold tracking-tight">{t("whoIs")}</h2>
               <div className="grid grid-cols-2 gap-2">
                 {names.map((n, i) =>
                   i === v.me ? null : (
@@ -483,7 +565,7 @@ export default function Room() {
       {joined && v.phase === "tie" && (
         <div key="tie" className="flex flex-1 flex-col items-center justify-center gap-5 text-center short:gap-3 tiny:gap-2">
           <Scale className="pop size-16 text-primary-ink" strokeWidth={1.5} aria-hidden />
-          <h2 className="enter text-4xl font-bold tracking-tight">{t("tie")}</h2>
+          <h2 className="font-display enter text-4xl font-extrabold tracking-tight">{t("tie")}</h2>
           <p className="enter max-w-xs text-muted">{t("tieHelp")}</p>
           {suspectPicker}
           <ul className="enter flex w-full flex-col gap-2">
@@ -543,7 +625,7 @@ export default function Room() {
           <div className="enter mt-6 flex flex-col gap-3 anim-delay-340">
             {v.gameOver && (
               <>
-                <p className="pop text-3xl font-bold tracking-tight">{t("gameOver")}</p>
+                <p className="font-display pop text-3xl font-extrabold tracking-tight">{t("gameOver")}</p>
                 <p className="text-lg text-primary-ink">{((w) => f(w.length > 1 ? "winGameTie" : "winsGame", new Intl.ListFormat(L).format(w)))(winners(v.history))}</p>
               </>
             )}

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { earnJokers, outcome, exactReview, mergeWritten, reviewNotes, newRound, packSecret, spendJokers, uniqueNames, wordHint } from "./game.ts";
-import { CATEGORIES } from "./i18n.ts";
+import { earnJokers, outcome, exactReview, mergeWritten, reviewNotes, newRound, spendJokers, uniqueNames, wordHint } from "./game.ts";
+import { CATEGORIES, packSecret } from "./wordPacks.ts";
 
 test("pack words never repeat until the topic is exhausted", () => {
   const used = new Set<string>();

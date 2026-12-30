@@ -13,6 +13,7 @@ export function GuessForm({ lang, busy, onGuess }: { lang: Lang; busy: boolean; 
     <form
       onSubmit={(e) => {
         e.preventDefault();
+        if (busy || !text.trim()) return;
         onGuess(text.trim());
       }}
       className="enter flex w-full flex-col items-center gap-4 text-center"
@@ -25,6 +26,7 @@ export function GuessForm({ lang, busy, onGuess }: { lang: Lang; busy: boolean; 
         autoComplete="off"
         maxLength={40}
         value={text}
+        aria-label={t("guessPlaceholder")}
         placeholder={t("guessPlaceholder")}
         onChange={(e) => setText(e.target.value)}
         className={`${field} text-center text-xl font-semibold`}

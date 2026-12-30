@@ -37,7 +37,7 @@ Here's a full round with 4 friends: Lisa, Nora, Tim and Beni (the app's default 
 ### Step 1: Setup
 <img src="manual/01-setup.png" width="260" align="right" alt="Setup screen" />
 
-Open the app. On your first visit, **How it works** explains the game in three lines right under the title (tap it to fold it away; later visits start with it folded). Under **One phone / Every phone** a line says what the mode means.
+Open the app. Right under the title, pick **One phone** or **Every phone** (a short line below explains what the mode means). Below that, **How it works** explains the game in three lines on your first visit (tap it to fold it away; later visits start with it folded).
 
 The player list is already filled in: tap a name to change it, remove players with **×**, or add more with **+ Add player**. Every option (clue, joker, imposter guess) has a line under it saying what it does.
 
@@ -222,7 +222,7 @@ Enter your name and the code (or scan it), then tap **Join**. Once a game has st
 <img src="manual/17-room-card.png" width="240" align="right" alt="Card in a room" />
 
 - Everyone taps **Tap to reveal** on their own phone. Tap the card again to hide it, and use **My card** later to peek again.
-- After looking at their card, everyone taps **I'm ready**. When all players are ready, the discussion starts by itself.
+- After looking at their card, everyone taps **I'm ready** (it stays enabled even if you tap the card again to hide it). When all players are ready, the discussion starts by itself.
 - **Turns are guided:** the phone of the player whose turn it is says **Your turn!**. They say one word and tap **Done**; the next player is shown on everyone's screen. After everyone has spoken, the host picks **Another round of words** or **Vote**.
 - The **host** moves the game on: *Vote* → *Play again*. Everyone else sees *"The host continues"*.
 - The host's **word language** applies to the whole room, so everyone gets the same word. Each phone keeps its own app language, and the lobby shows the word language under *Game settings*.
@@ -246,8 +246,8 @@ The **gear** at the top right opens Settings. It stays in the top right corner w
 
 - **Language:** English, Français, Deutsch, for buttons and texts. The language of the secret words is set separately in the game setup (*Word language*).
 - **Appearance:** Auto (follows your phone), Light or Dark.
-- **AI help:** sign in with Google, GitHub or Microsoft, or with your email (type it in, tap **Email me a code**, enter the 6-digit code from the mail, which comes in the app's language; it works for 5 minutes) to use it; Settings stays open after you sign in, so you see right away that it worked. Once signed in, a switch turns it on or off, and **Sign out** is right below. Playing never needs an account; the sign-in only keeps the AI from being abused.
 - **Colors:** Arosa (blue and sun yellow, the default), Night, Classic, Forest, Berry or Aarau (red and black).
+- **AI help:** sign in with Google, GitHub or Microsoft, or with your email (type it in, tap **Email me a code**, enter the 6-digit code from the mail, which comes in the app's language; it works for 5 minutes) to use it; Settings stays open after you sign in, so you see right away that it worked. Once signed in, a switch turns it on or off, and **Sign out** is right below. Playing never needs an account; the sign-in only keeps the AI from being abused.
 - **Buy me a coffee:** a small thank-you to the maker, if you like the game: CHF 1 (small coffee), CHF 5 (big coffee), CHF 10 (deluxe coffee), or any whole amount up to CHF 200. The money goes to Zettelispiil, the maker of Imposter (the footer of Settings says *Imposter by zettelispiil.ch*). You pay on Stripe's secure page (card, Apple Pay or Google Pay, whatever it offers you) and come straight back to the game, where Settings says thank you. Not shown in the App Store / Play Store apps.
 - **Problem with the app? Tell us:** opens the project's GitHub issues page, where you can report a bug or suggest an idea.
 

@@ -1,8 +1,5 @@
-import { MORE_TOPICS } from "./topics.ts";
-import { EXTRA_WORDS, NEW_TOPICS } from "./vocab.ts";
-
 export type Lang = "en" | "fr" | "de";
-type T = Record<Lang, string>;
+export type T = Record<Lang, string>;
 
 export const LANGS: { id: Lang; label: string }[] = [
   { id: "en", label: "English" },
@@ -15,19 +12,19 @@ export const UI = {
   players: { en: "Players", fr: "Joueurs", de: "Spieler" },
   howItWorks: { en: "How it works", fr: "Comment ça marche", de: "So funktioniert's" },
   step1: {
-    en: "Everyone secretly sees the same word. Only the imposter doesn't.",
-    fr: "Tout le monde voit en secret le même mot. Sauf l'imposteur.",
-    de: "Alle sehen heimlich dasselbe Wort. Nur der Hochstapler nicht.",
+    en: "Everyone gets the same word, except the imposter.",
+    fr: "Tout le monde reçoit le même mot, sauf l'imposteur.",
+    de: "Alle erhalten dasselbe Wort, ausser der Hochstapler.",
   },
   step2: {
-    en: "Take turns saying one word that fits. Not too obvious: the imposter is listening.",
-    fr: "Chacun à son tour dit un mot qui va avec. Pas trop évident : l'imposteur écoute.",
-    de: "Reihum sagt jeder ein Wort, das passt. Nicht zu offensichtlich: der Hochstapler hört mit.",
+    en: "Say one fitting word without giving it away.",
+    fr: "Dis un mot qui colle sans te trahir.",
+    de: "Sag ein passendes Wort, ohne es zu verraten.",
   },
   step3: {
-    en: "Vote who is lying. Catch the imposter and the crew wins; if they stay hidden, the imposter wins.",
-    fr: "Votez pour qui ment. Démasqué, l'équipe gagne ; s'il reste caché, l'imposteur gagne.",
-    de: "Stimmt ab, wer lügt. Erwischt ihr den Hochstapler, gewinnt die Crew; bleibt er unentdeckt, gewinnt er.",
+    en: "Vote together to catch the imposter.",
+    fr: "Votez ensemble pour démasquer l'imposteur.",
+    de: "Stimmt zusammen ab und entlarvt den Hochstapler.",
   },
   passHelp: { en: "Pass this phone around: everyone sees their card in turn.", fr: "Faites passer ce téléphone : chacun voit sa carte à son tour.", de: "Gebt dieses Handy herum: Alle sehen der Reihe nach ihre Karte." },
   editNames: { en: "Tap a name to change it.", fr: "Touche un nom pour le changer.", de: "Tippe auf einen Namen, um ihn zu ändern." },
@@ -351,142 +348,37 @@ export const UI = {
   themeDark: { en: "Dark", fr: "Sombre", de: "Dunkel" },
 } satisfies Record<string, T>;
 
-const BASE_TOPICS: { id: string; icon: string; name: T; words: T[] }[] = [
-  {
-    id: "food", icon: "Pizza",
-    name: { en: "Food", fr: "Nourriture", de: "Essen" },
-    words: [
-      { en: "Pizza", fr: "Pizza", de: "Pizza" },
-      { en: "Chocolate", fr: "Chocolat", de: "Schokolade" },
-      { en: "Cheese", fr: "Fromage", de: "Käse" },
-      { en: "Banana", fr: "Banane", de: "Banane" },
-      { en: "Sushi", fr: "Sushi", de: "Sushi" },
-      { en: "Pancake", fr: "Crêpe", de: "Pfannkuchen" },
-      { en: "Popcorn", fr: "Pop-corn", de: "Popcorn" },
-      { en: "Fondue", fr: "Fondue", de: "Fondue" },
-      { en: "Ice cream", fr: "Glace", de: "Glace" },
-      { en: "Croissant", fr: "Croissant", de: "Gipfeli" },
-    ],
-  },
-  {
-    id: "places", icon: "Umbrella",
-    name: { en: "Places", fr: "Lieux", de: "Orte" },
-    words: [
-      { en: "Beach", fr: "Plage", de: "Strand" },
-      { en: "Hospital", fr: "Hôpital", de: "Spital" },
-      { en: "Airport", fr: "Aéroport", de: "Flughafen" },
-      { en: "School", fr: "École", de: "Schule" },
-      { en: "Cinema", fr: "Cinéma", de: "Kino" },
-      { en: "Library", fr: "Bibliothèque", de: "Bibliothek" },
-      { en: "Zoo", fr: "Zoo", de: "Zoo" },
-      { en: "Supermarket", fr: "Supermarché", de: "Supermarkt" },
-      { en: "Castle", fr: "Château", de: "Schloss" },
-      { en: "Ski resort", fr: "Station de ski", de: "Skigebiet" },
-    ],
-  },
-  {
-    id: "animals", icon: "PawPrint",
-    name: { en: "Animals", fr: "Animaux", de: "Tiere" },
-    words: [
-      { en: "Lion", fr: "Lion", de: "Löwe" },
-      { en: "Penguin", fr: "Pingouin", de: "Pinguin" },
-      { en: "Elephant", fr: "Éléphant", de: "Elefant" },
-      { en: "Shark", fr: "Requin", de: "Hai" },
-      { en: "Cow", fr: "Vache", de: "Kuh" },
-      { en: "Owl", fr: "Hibou", de: "Eule" },
-      { en: "Snake", fr: "Serpent", de: "Schlange" },
-      { en: "Kangaroo", fr: "Kangourou", de: "Känguru" },
-      { en: "Dolphin", fr: "Dauphin", de: "Delfin" },
-      { en: "Squirrel", fr: "Écureuil", de: "Eichhörnchen" },
-    ],
-  },
-  {
-    id: "objects", icon: "Flashlight",
-    name: { en: "Objects", fr: "Objets", de: "Gegenstände" },
-    words: [
-      { en: "Umbrella", fr: "Parapluie", de: "Regenschirm" },
-      { en: "Toothbrush", fr: "Brosse à dents", de: "Zahnbürste" },
-      { en: "Mirror", fr: "Miroir", de: "Spiegel" },
-      { en: "Candle", fr: "Bougie", de: "Kerze" },
-      { en: "Guitar", fr: "Guitare", de: "Gitarre" },
-      { en: "Backpack", fr: "Sac à dos", de: "Rucksack" },
-      { en: "Clock", fr: "Horloge", de: "Uhr" },
-      { en: "Ladder", fr: "Échelle", de: "Leiter" },
-      { en: "Pillow", fr: "Oreiller", de: "Kissen" },
-      { en: "Scissors", fr: "Ciseaux", de: "Schere" },
-    ],
-  },
-  {
-    id: "jobs", icon: "Briefcase",
-    name: { en: "Jobs", fr: "Métiers", de: "Berufe" },
-    words: [
-      { en: "Astronaut", fr: "Astronaute", de: "Astronaut" },
-      { en: "Chef", fr: "Cuisinier", de: "Koch" },
-      { en: "Firefighter", fr: "Pompier", de: "Feuerwehrmann" },
-      { en: "Dentist", fr: "Dentiste", de: "Zahnarzt" },
-      { en: "Pilot", fr: "Pilote", de: "Pilot" },
-      { en: "Teacher", fr: "Professeur", de: "Lehrer" },
-      { en: "Farmer", fr: "Agriculteur", de: "Bauer" },
-      { en: "Magician", fr: "Magicien", de: "Zauberer" },
-      { en: "Detective", fr: "Détective", de: "Detektiv" },
-      { en: "Hairdresser", fr: "Coiffeur", de: "Coiffeur" },
-    ],
-  },
-  {
-    id: "sports", icon: "Trophy",
-    name: { en: "Sports", fr: "Sports", de: "Sport" },
-    words: [
-      { en: "Football", fr: "Football", de: "Fussball" },
-      { en: "Tennis", fr: "Tennis", de: "Tennis" },
-      { en: "Skiing", fr: "Ski", de: "Skifahren" },
-      { en: "Swimming", fr: "Natation", de: "Schwimmen" },
-      { en: "Cycling", fr: "Cyclisme", de: "Velofahren" },
-      { en: "Ice hockey", fr: "Hockey sur glace", de: "Eishockey" },
-      { en: "Climbing", fr: "Escalade", de: "Klettern" },
-      { en: "Yoga", fr: "Yoga", de: "Yoga" },
-      { en: "Golf", fr: "Golf", de: "Golf" },
-      { en: "Boxing", fr: "Boxe", de: "Boxen" },
-    ],
-  },
-  {
-    id: "movies", icon: "Clapperboard",
-    name: { en: "Movies & TV", fr: "Films & séries", de: "Filme & Serien" },
-    words: [
-      { en: "Harry Potter", fr: "Harry Potter", de: "Harry Potter" },
-      { en: "Star Wars", fr: "Star Wars", de: "Star Wars" },
-      { en: "The Lion King", fr: "Le Roi Lion", de: "Der König der Löwen" },
-      { en: "Frozen", fr: "La Reine des neiges", de: "Die Eiskönigin" },
-      { en: "Titanic", fr: "Titanic", de: "Titanic" },
-      { en: "Shrek", fr: "Shrek", de: "Shrek" },
-      { en: "Batman", fr: "Batman", de: "Batman" },
-      { en: "Jurassic Park", fr: "Jurassic Park", de: "Jurassic Park" },
-      { en: "The Simpsons", fr: "Les Simpson", de: "Die Simpsons" },
-      { en: "Toy Story", fr: "Toy Story", de: "Toy Story" },
-    ],
-  },
-  {
-    id: "travel", icon: "Plane",
-    name: { en: "Travel", fr: "Voyages", de: "Reisen" },
-    words: [
-      { en: "Passport", fr: "Passeport", de: "Pass" },
-      { en: "Suitcase", fr: "Valise", de: "Koffer" },
-      { en: "Postcard", fr: "Carte postale", de: "Postkarte" },
-      { en: "Hotel", fr: "Hôtel", de: "Hotel" },
-      { en: "Campsite", fr: "Terrain de camping", de: "Campingplatz" },
-      { en: "Cruise", fr: "Croisière", de: "Kreuzfahrt" },
-      { en: "Road trip", fr: "Road trip", de: "Roadtrip" },
-      { en: "Train", fr: "Train", de: "Zug" },
-      { en: "Sunscreen", fr: "Crème solaire", de: "Sonnencreme" },
-      { en: "Souvenir", fr: "Souvenir", de: "Souvenir" },
-    ],
-  },
-];
-
-// extra words are appended, so existing "topic:index" keys (used-word tracking) stay stable
-export const CATEGORIES = [
-  ...[...BASE_TOPICS, ...MORE_TOPICS].map((c) => ({ ...c, words: [...c.words, ...(EXTRA_WORDS[c.id] ?? [])] })),
-  ...NEW_TOPICS,
+// lightweight topic metadata (no word lists) so /r/[code] and TopicGrid never bundle the 1,080 pack words
+export type TopicMeta = { id: string; icon: string; name: T };
+export const TOPIC_META: readonly TopicMeta[] = [
+  { id: "food", icon: "Pizza", name: { en: "Food", fr: "Nourriture", de: "Essen" } },
+  { id: "places", icon: "Umbrella", name: { en: "Places", fr: "Lieux", de: "Orte" } },
+  { id: "animals", icon: "PawPrint", name: { en: "Animals", fr: "Animaux", de: "Tiere" } },
+  { id: "objects", icon: "Flashlight", name: { en: "Objects", fr: "Objets", de: "Gegenstände" } },
+  { id: "jobs", icon: "Briefcase", name: { en: "Jobs", fr: "Métiers", de: "Berufe" } },
+  { id: "sports", icon: "Trophy", name: { en: "Sports", fr: "Sports", de: "Sport" } },
+  { id: "movies", icon: "Clapperboard", name: { en: "Movies & TV", fr: "Films & séries", de: "Filme & Serien" } },
+  { id: "travel", icon: "Plane", name: { en: "Travel", fr: "Voyages", de: "Reisen" } },
+  { id: "music", icon: "Music", name: { en: "Music", fr: "Musique", de: "Musik" } },
+  { id: "swiss", icon: "Mountain", name: { en: "Switzerland", fr: "Suisse", de: "Schweiz" } },
+  { id: "home", icon: "House", name: { en: "At home", fr: "À la maison", de: "Zuhause" } },
+  { id: "nature", icon: "Trees", name: { en: "Nature", fr: "Nature", de: "Natur" } },
+  { id: "transport", icon: "Bike", name: { en: "Transport", fr: "Transports", de: "Verkehr" } },
+  { id: "fantasy", icon: "WandSparkles", name: { en: "Fantasy", fr: "Fantastique", de: "Fantasy" } },
+  { id: "clothes", icon: "Shirt", name: { en: "Clothes", fr: "Vêtements", de: "Kleider" } },
+  { id: "hobbies", icon: "Palette", name: { en: "Hobbies", fr: "Loisirs", de: "Hobbys" } },
+  { id: "nerd", icon: "Glasses", name: { en: "Nerd", fr: "Geek", de: "Nerd" } },
+  { id: "body", icon: "PersonStanding", name: { en: "Body", fr: "Corps", de: "Körper" } },
+  { id: "weather", icon: "CloudSun", name: { en: "Weather & seasons", fr: "Météo & saisons", de: "Wetter & Jahreszeiten" } },
+  { id: "kitchen", icon: "CookingPot", name: { en: "Kitchen", fr: "Cuisine", de: "Küche" } },
+  { id: "school", icon: "School", name: { en: "Classroom", fr: "En classe", de: "Im Schulzimmer" } },
+  { id: "city", icon: "Building2", name: { en: "City", fr: "Ville", de: "Stadt" } },
+  { id: "sea", icon: "Waves", name: { en: "Sea", fr: "Mer", de: "Meer" } },
+  { id: "space", icon: "Rocket", name: { en: "Space", fr: "Espace", de: "Weltall" } },
+  { id: "farm", icon: "Tractor", name: { en: "Farm", fr: "Ferme", de: "Bauernhof" } },
+  { id: "party", icon: "PartyPopper", name: { en: "Party & holidays", fr: "Fêtes", de: "Feste & Feiertage" } },
+  { id: "tools", icon: "Wrench", name: { en: "Tools", fr: "Outils", de: "Werkzeug" } },
 ];
 
 // topics selected in a fresh game: all of them
-export const DEFAULT_CATS = CATEGORIES.map((c) => c.id);
+export const DEFAULT_CATS = TOPIC_META.map((c) => c.id);

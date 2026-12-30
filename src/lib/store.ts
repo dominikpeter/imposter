@@ -4,6 +4,8 @@ import { Redis } from "@upstash/redis";
 export interface Store {
   get<T>(key: string): Promise<T | null>;
   set(key: string, value: unknown, opts: { ex: number; nx?: boolean }): Promise<boolean>;
+  del(key: string): Promise<void>;
+  incr(key: string, ex: number): Promise<number>; // atomic counter that expires `ex` seconds after its first hit
   hset(key: string, field: string, value: unknown, ex: number): Promise<void>;
   hgetall<T>(key: string): Promise<Record<string, T>>;
   hget<T>(key: string, field: string): Promise<T | null>;
@@ -28,6 +30,15 @@ export function memoryStore(): Store {
       data.set(k, { v: clone(v), until: Date.now() + ex * 1000 });
       return true;
     },
+    async del(k) {
+      data.delete(k);
+    },
+    async incr(k, ex) {
+      const e = live(k);
+      const next = (Number(e?.v) || 0) + 1;
+      data.set(k, { v: next, until: e ? e.until : Date.now() + ex * 1000 });
+      return next;
+    },
     async hset(k, f, v, ex) {
       const h = (live(k)?.v as Record<string, unknown>) ?? {};
       data.set(k, { v: { ...h, [f]: clone(v) }, until: Date.now() + ex * 1000 });
@@ -51,6 +62,12 @@ function redisStore(redis: Redis): Store {
     get: (k) => redis.get(k),
     async set(k, v, { ex, nx }) {
       return (await (nx ? redis.set(k, v, { ex, nx: true }) : redis.set(k, v, { ex }))) === "OK";
+    },
+    async del(k) {
+      await redis.del(k);
+    },
+    async incr(k, ex) {
+      return (await redis.multi().incr(k).expire(k, ex, "NX").exec<[number, number]>())[0];
     },
     async hset(k, f, v, ex) {
       await redis.multi().hset(k, { [f]: v }).expire(k, ex).exec();

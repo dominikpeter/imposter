@@ -17,7 +17,7 @@ fi
 
 case "$msg" in *"[skip-manual]"*) exit 0 ;; esac
 grep -qx 'docs/MANUAL.md' <<<"$files" && exit 0
-grep -qE '^src/(app/|components/|lib/(i18n|topics|vocab)\.ts)' <<<"$files" || exit 0
+grep -qE '^src/(app/|components/|lib/(i18n|topics|vocab|wordPacks)\.ts)' <<<"$files" || exit 0
 
 echo "User-facing code changed but docs/MANUAL.md is not part of this commit." >&2
 echo "Update docs/MANUAL.md (and stage it), or add [skip-manual] to the commit message if nothing players see changed." >&2

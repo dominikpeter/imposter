@@ -20,10 +20,12 @@ export function WordForm(p: {
 }) {
   const t = (k: keyof typeof UI) => UI[k][p.lang];
   const edit = (i: number, patch: Partial<Draft>) => p.setDraft(p.draft.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const canSubmit = !p.busy && !p.draft.some((d) => !d.word.trim() || (p.joker && !d.clue.trim()));
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
+        if (!canSubmit) return;
         p.onSubmit();
       }}
       className="enter flex w-full flex-col gap-4 text-left"
@@ -43,6 +45,7 @@ export function WordForm(p: {
               autoComplete="off"
               maxLength={40}
               value={d.word}
+              aria-label={`${t("word")} ${p.draft.length > 1 ? i + 1 : ""}`.trim()}
               placeholder={`${t("word")} ${p.draft.length > 1 ? i + 1 : ""}`}
               onChange={(e) => edit(i, { word: e.target.value })}
               className={`${field} font-semibold`}
@@ -52,6 +55,7 @@ export function WordForm(p: {
               maxLength={40}
               value={d.clue}
               required={p.joker}
+              aria-label={t(p.joker ? "clueRequired" : "clue")}
               placeholder={t(p.joker ? "clueRequired" : "clue")}
               onChange={(e) => edit(i, { clue: e.target.value })}
               className={`${field} border-divider/30 text-base`}
@@ -65,7 +69,7 @@ export function WordForm(p: {
           </div>
         );
       })}
-      <button disabled={p.busy || p.draft.some((d) => !d.word.trim() || (p.joker && !d.clue.trim()))} className={btn}>
+      <button disabled={!canSubmit} className={btn}>
         {p.busy ? (
           <span className="flex items-center gap-2">
             <LoaderCircle className="size-5 animate-spin" aria-hidden /> {t("checking")}

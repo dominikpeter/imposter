@@ -3,32 +3,36 @@
 import { useEffect, useState } from "react";
 import type { AiUser } from "./auth";
 
-// the Better Auth client is only needed when someone taps sign-in/out: load it then, not on every page load
-const client = () =>
-  Promise.all([import("better-auth/react"), import("better-auth/client/plugins")]).then(([m, p]) => m.createAuthClient({ plugins: [p.emailOTPClient()] }));
-
 // ai: false when the admin switched AI off for everyone
 // email: sign-in with a mailed code is available; coffee: the "buy me a coffee" tip (Stripe) is set up
 export type Me = { user: AiUser | null; providers: ("google" | "github" | "microsoft")[]; email: boolean; coffee: boolean; ai: boolean };
+const FALLBACK: Me = { user: null, providers: [], email: false, coffee: false, ai: false };
 let cache: Promise<Me> | null = null;
 // the answer once it's in: components mounted later (Settings' sign-in block) start with it instead of a blank frame
 let known: Me | null = null;
 export const loadMe = () =>
   (cache ??= fetch("/api/me", { cache: "no-store" })
-    .then((r) => r.json())
-    .catch(() => ({ user: null, providers: [], email: false, coffee: false, ai: false }))
-    .then((m: Me) => (known = m)));
+    .then((r) => {
+      if (!r.ok) throw new Error();
+      return r.json() as Promise<Me>;
+    })
+    .then((m) => (known = m))
+    .catch(() => {
+      cache = null; // allow a later retry after a transient offline/5xx blip
+      return FALLBACK;
+    }));
 
-/** Who is signed in (null while loading). */
-export function useMe() {
+/** Who is signed in (null while loading, or when `enabled` is false and not loaded yet). */
+export function useMe(enabled = true) {
   const [me, setMe] = useState<Me | null>(known);
   useEffect(() => {
+    if (!enabled) return;
     let live = true;
     loadMe().then((m) => live && setMe(m));
     return () => {
       live = false;
     };
-  }, []);
+  }, [enabled]);
   return me;
 }
 
@@ -53,23 +57,37 @@ export const consumeReopenSettings = () => {
     return false;
   }
 };
+
+// direct same-origin Better Auth endpoints (avoids pulling ~76 KB of better-auth client chunks into the browser)
+const authPost = (path: string, body: object, headers?: Record<string, string>) =>
+  fetch(`/api/auth${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+
 export const signIn = async (provider: Me["providers"][number]) => {
   keepSettingsOpen();
-  return (await client()).signIn.social({ provider, callbackURL: location.pathname });
+  const res = await authPost("/sign-in/social", { provider, callbackURL: location.pathname });
+  if (!res.ok) return;
+  const data = (await res.json().catch(() => null)) as { url?: string } | null;
+  if (data?.url) location.assign(data.url);
 };
 /** Mail a sign-in code; true when sent. */
 export const sendCode = async (email: string, lang: string) =>
-  !(await (await client()).emailOtp.sendVerificationOtp({ email, type: "sign-in" }, { headers: { "x-lang": lang } })).error; // mail in the app's language
+  (await authPost("/email-otp/send-verification-otp", { email, type: "sign-in" }, { "x-lang": lang })).ok;
 /** Sign in with the mailed code; true when it matched (the page reloads signed in). */
 export const signInWithCode = async (email: string, otp: string) => {
-  if ((await (await client()).signIn.emailOtp({ email, otp })).error) return false;
+  if (!(await authPost("/sign-in/email-otp", { email, otp })).ok) return false;
   cache = null;
+  known = null;
   keepSettingsOpen();
   location.reload();
   return true;
 };
 export const signOut = async () => {
-  await (await client()).signOut();
+  await authPost("/sign-out", {});
   cache = null;
+  known = null;
   location.reload();
 };

@@ -1,7 +1,8 @@
 // Precompute "Explain with AI" for every pack word in EN/FR/DE, so crew members get instant answers.
 // Skips what's cached already. Run with the target's env, e.g. `just warm-explanations` (production).
 import { warmExplanation } from "../src/lib/ai.ts";
-import { CATEGORIES, LANGS } from "../src/lib/i18n.ts";
+import { LANGS } from "../src/lib/i18n.ts";
+import { CATEGORIES } from "../src/lib/wordPacks.ts";
 
 const jobs = CATEGORIES.flatMap((c) => c.words.flatMap((w) => LANGS.map((l) => ({ word: w[l.id], lang: l.id }))));
 let done = 0, fresh = 0, failed = 0;

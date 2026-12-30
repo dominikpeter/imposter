@@ -21,6 +21,9 @@ const nextConfig: NextConfig = {
     { source: "/:path*", headers: security },
     // the service worker must never come from a cache, or updates would never reach installed apps
     { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }] },
+    { source: "/icon-192.png", headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }] },
+    { source: "/icon-512.png", headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }] },
+    { source: "/icon-maskable-512.png", headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }] },
   ],
 };
 
