@@ -12,13 +12,13 @@ export function SecretCard({ card, lang, onClick }: { card: ShownCard; lang: Lan
     <Box
       type={onClick ? "button" : undefined}
       onClick={onClick}
-      className="flip imposter-back glow relative mx-auto w-full max-w-72 rounded-3xl px-6 py-14 text-white shadow-card short:py-9 tiny:py-5"
+      className="flip imposter-back glow relative mx-auto w-full max-w-64 rounded-3xl px-6 py-14 text-white shadow-card short:py-9 tiny:px-4 tiny:py-4"
     >
       <span aria-hidden className="pointer-events-none absolute inset-3 rounded-2xl border border-white/20" />
       <p className="relative text-sm font-medium text-white/80">{t("youAre")}</p>
-      <p className="font-display shake relative mt-1 text-3xl font-extrabold tracking-tight wrap-anywhere sm:text-5xl">{t("imposter")}</p>
+      <p className="font-display shake relative mt-1 text-3xl font-extrabold tracking-tight wrap-anywhere sm:text-5xl tiny:text-3xl">{t("imposter")}</p>
       {card.clue && (
-        <p className="relative mx-auto mt-6 inline-block rounded-full bg-white/15 px-4 py-1.5 text-sm font-semibold">
+        <p className="relative mx-auto mt-6 inline-block rounded-full bg-white/15 px-4 py-1.5 text-sm font-semibold tiny:mt-3">
           {t("clueLabel")}: {card.clue}
         </p>
       )}
@@ -29,7 +29,7 @@ export function SecretCard({ card, lang, onClick }: { card: ShownCard; lang: Lan
     <Box
       type={onClick ? "button" : undefined}
       onClick={onClick}
-      className="flip relative mx-auto w-full max-w-72 rounded-3xl border border-line bg-surface px-6 py-14 shadow-card short:py-9 tiny:py-5"
+      className="flip relative mx-auto w-full max-w-64 rounded-3xl border border-line bg-surface px-6 py-14 shadow-card short:py-9 tiny:px-4 tiny:py-4"
     >
       <span aria-hidden className="pointer-events-none absolute inset-3 rounded-2xl border border-line/80" />
       <p className="relative text-sm font-medium text-muted">{card.clue || t("yourWord")}</p>

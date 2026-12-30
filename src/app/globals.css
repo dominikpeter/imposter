@@ -396,7 +396,7 @@ input:checked + .switch::after { transform: translateX(1.25rem); }
   from { opacity: 0; transform: translateY(10px) scale(0.99); }
   to { opacity: 1; transform: none; }
 }
-.enter { animation: enter 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: var(--delay, 0s); }
+.enter { animation: enter 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: var(--delay, 0s); }
 
 @keyframes turn-swap {
   from { opacity: 0; transform: translateY(6px); }
@@ -467,7 +467,7 @@ dialog.sheet[open]::backdrop { animation: fade-in 0.26s ease-out both; }
   position: absolute; left: 50%; bottom: 0.5rem; transform-origin: 50% 130%;
   width: 22cqw; font-size: 4.1cqw;
   translate: calc(-50% + var(--x)) var(--y); rotate: var(--rot);
-  animation: deal 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.12) calc(var(--i) * 70ms) both;
+  animation: deal 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.12) calc(var(--i) * 55ms) both;
 }
 @keyframes deal { from { opacity: 0; transform: translateY(2.5rem) scale(0.68) rotate(calc(var(--rot) * -1)); } }
 .hero-mask { width: 10cqw; height: 10cqw; }

@@ -117,7 +117,7 @@ The card shows who the imposter was and what the word was. Tap **Play again** fo
 
 <img src="manual/02-topics.png" width="260" alt="Topics" />
 
-Words from a topic don't repeat until every word in it has been played.
+Words are drawn with balanced topic rotation (avoiding back-to-back repeats of the same topic) and don't repeat until every word in the chosen topics has been played.
 
 ---
 

@@ -1,6 +1,6 @@
 import { answers, earnJokers, MAX_CODE_LENGTH, mergeWritten, MIN_CODE_LENGTH, newRound, pick, spendJokers, uniqueName, wordHint, type Round, type Secret, type Text } from "./game.ts";
 import { DEFAULT_CATS, LANGS, TOPIC_META, type Lang } from "./i18n.ts";
-import { packSecret } from "./wordPacks.ts";
+import { isPackKey, packSecret } from "./wordPacks.ts";
 import type { Store } from "./store.ts";
 import { checkWords, explain } from "./ai.ts";
 import { count, later } from "./metrics.ts";
@@ -89,20 +89,24 @@ async function addMember(db: Store, code: string, name: string) {
   return m;
 }
 
-export async function createRoom(db: Store, hostName: unknown, settings: Partial<Settings>, aiUser?: string) {
+export async function createRoom(db: Store, hostName: unknown, settings: Partial<Settings>, aiUser?: string, recentUsed?: unknown) {
   const name = cleanName(hostName);
   if (!name) throw new RoomError("bad_request");
+  const validUsed = Array.isArray(recentUsed) ? recentUsed.filter((x): x is string => typeof x === "string" && isPackKey(x)) : [];
+  const seenUsed = new Set<string>();
+  for (let i = validUsed.length - 1; i >= 0 && seenUsed.size < 120; i--) seenUsed.add(validUsed[i]);
+  const seededUsed = [...seenUsed].reverse();
   for (let attempt = 0; attempt < 10; attempt++) {
     const length = MIN_CODE_LENGTH + pick(MAX_CODE_LENGTH - MIN_CODE_LENGTH + 1); // 5 or 6, so codes aren't all the same shape
     const code = Array.from({ length }, () => CODE_CHARS[pick(CODE_CHARS.length)]).join("");
     const host: Member = { id: crypto.randomUUID(), name, token: crypto.randomUUID(), at: Date.now() };
     const room: Room = {
       code, hostId: host.id, settings: cleanSettings(settings), phase: "lobby", ids: [], round: null,
-      pool: [], used: [], accused: null, writeNo: 0, voteNo: 0, roundNo: 0, aiUser,
+      pool: [], used: seededUsed, accused: null, writeNo: 0, voteNo: 0, roundNo: 0, aiUser,
     };
     if (!(await db.set(k(code).room, room, { ex: TTL, nx: true }))) continue; // code taken, roll again
     await db.hset(k(code).members, host.id, host, TTL);
-    return { code, pid: host.id, token: host.token };
+    return { code, pid: host.id, token: host.token, view: await buildView(db, code, room, [host], host.id, host.token) };
   }
   throw new Error("no free room code");
 }
@@ -114,7 +118,7 @@ export async function joinRoom(db: Store, code: string, name: unknown) {
   if (room.phase !== "lobby") throw new RoomError("started");
   if (members.length >= MAX_PLAYERS) throw new RoomError("full");
   const m = await addMember(db, code, uniqueName(n, members.map((x) => x.name)));
-  return { code, pid: m.id, token: m.token };
+  return { code, pid: m.id, token: m.token, view: await buildView(db, code, room, [...members, m], m.id, m.token) };
 }
 
 function auth(members: Member[], pid: unknown, token: unknown) {

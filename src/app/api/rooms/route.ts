@@ -12,7 +12,7 @@ export async function POST(req: Request) {
     const body = await req.json();
     // AI help in a room runs on the host's account: only when the host is signed in
     const user = await aiUser(req);
-    const room = await createRoom(db, body?.name, { ...(body?.settings ?? {}), ai: !!user && body?.settings?.ai !== false }, user?.id);
+    const room = await createRoom(db, body?.name, { ...(body?.settings ?? {}), ai: !!user && body?.settings?.ai !== false }, user?.id, body?.used);
     later(() => count({ rooms: 1 }));
     return room;
   });

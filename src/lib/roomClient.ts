@@ -2,6 +2,26 @@
 export type Identity = { pid: string; token: string };
 
 export const idKey = (code: string) => `imposter:room:${code}`;
+const viewKey = (code: string) => `imposter:view:${code}`;
+const VIEW_TTL_MS = 5000;
+
+export function saveInitialView(code: string, view: unknown) {
+  try {
+    sessionStorage.setItem(viewKey(code), JSON.stringify({ at: Date.now(), view }));
+  } catch {}
+}
+
+export function takeInitialView<T>(code: string): T | null {
+  try {
+    const raw = sessionStorage.getItem(viewKey(code));
+    sessionStorage.removeItem(viewKey(code));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { at?: number; view?: T };
+    return typeof parsed.at === "number" && Date.now() - parsed.at <= VIEW_TTL_MS && parsed.view ? parsed.view : null;
+  } catch {
+    return null;
+  }
+}
 
 export function loadIdentity(code: string): Identity | null {
   try {
@@ -39,21 +59,27 @@ export async function api<T>(path: string, body?: unknown, id?: Identity | null,
   return data as T;
 }
 
-/** GET room view alongside raw JSON text so idle polls with identical state trigger zero re-renders. */
-export async function apiText<T>(path: string, id?: Identity | null, signal?: AbortSignal): Promise<{ text: string; data: T }> {
+export type PollResult<T> = { notModified: true; etag: string } | { notModified: false; text: string; data: T; etag: string };
+
+/** GET room view with weak ETag support so unchanged polls return 0-byte 304 responses without JSON parsing. */
+export async function apiText<T>(path: string, id?: Identity | null, signal?: AbortSignal, etag?: string): Promise<PollResult<T>> {
+  const headers: Record<string, string> = { "x-pid": id?.pid ?? "", "x-token": id?.token ?? "" };
+  if (etag) headers["If-None-Match"] = etag;
   const res = await fetch(`/api/rooms${path}`, {
     method: "GET",
-    headers: { "x-pid": id?.pid ?? "", "x-token": id?.token ?? "" },
+    headers,
     cache: "no-store",
     signal: makeSignal(signal),
   });
+  const nextEtag = res.headers.get("etag") ?? etag ?? "";
+  if (res.status === 304) return { notModified: true, etag: nextEtag };
   const text = await res.text();
   let data: Record<string, unknown> = {};
   try {
     data = text ? JSON.parse(text) : {};
   } catch {}
   if (!res.ok) throw new ApiError(String(data.error ?? "offline"));
-  return { text, data: data as T };
+  return { notModified: false, text, data: data as T, etag: res.headers.get("etag") ?? "" };
 }
 
 /** A room API error code as the i18n key of the message players see (anything unknown: connection problem). */

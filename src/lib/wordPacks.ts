@@ -140,15 +140,42 @@ export const CATEGORIES = [
   ...NEW_TOPICS,
 ];
 
-/** Random pack word from the chosen topics, skipping keys in `used`; when every word was used, starts over. */
+// pre-indexed secrets per category (avoids rebuilding up to 1,080 objects on every draw)
+const SECRETS_BY_CAT = new Map<string, Secret[]>(
+  CATEGORIES.map((c) => [c.id, c.words.map((word, i) => ({ word, clue: c.name, authors: [], key: `${c.id}:${i}` }))]),
+);
+const PACK_KEYS = new Set<string>([...SECRETS_BY_CAT.values()].flatMap((list) => list.map((s) => s.key)));
+
+export const isPackKey = (key: string) => PACK_KEYS.has(key);
+
+/** Topic-balanced random pack word skipping `used` keys and avoiding recent topics; starts over once every word was played. */
 export function packSecret(cats: string[], used: Set<string>): Secret {
-  const all = CATEGORIES.filter((c) => cats.includes(c.id)).flatMap((c) =>
-    c.words.map((word, i) => {
-      const clue = c.name; // the topic is the imposter's clue
-      return { word, clue, authors: [], key: `${c.id}:${i}` };
-    }),
-  );
-  const fresh = all.filter((s) => !used.has(s.key));
-  const pool = fresh.length ? fresh : all;
-  return pool[pick(pool.length)];
+  const valid = [...new Set(cats.filter((id) => SECRETS_BY_CAT.has(id)))];
+  const chosen = valid.length ? valid : [...SECRETS_BY_CAT.keys()];
+  const freshByCat = chosen
+    .map((cat) => ({ cat, words: SECRETS_BY_CAT.get(cat)!.filter((s) => !used.has(s.key)) }))
+    .filter((entry) => entry.words.length > 0);
+  const wrapped = freshByCat.length === 0;
+  const active = wrapped ? chosen.map((cat) => ({ cat, words: SECRETS_BY_CAT.get(cat)! })) : freshByCat;
+
+  const usedList = [...used];
+  const cooldown = Math.min(active.length - 1, Math.min(6, Math.floor(active.length / 2)));
+  const activeSet = new Set(active.map((a) => a.cat));
+  const recentTopics = new Set<string>();
+  for (let i = usedList.length - 1; i >= 0 && recentTopics.size < cooldown; i--) {
+    const cat = usedList[i].split(":")[0];
+    if (activeSet.has(cat)) recentTopics.add(cat);
+  }
+  const eligible = active.filter((a) => !recentTopics.has(a.cat));
+  const bucketPool = eligible.length ? eligible : active;
+  const bucket = bucketPool[pick(bucketPool.length)];
+  let choices = bucket.words;
+  if (wrapped && choices.length > 1) {
+    const lastKey = usedList.at(-1);
+    if (lastKey) {
+      const filtered = choices.filter((s) => s.key !== lastKey);
+      if (filtered.length) choices = filtered;
+    }
+  }
+  return choices[pick(choices.length)];
 }

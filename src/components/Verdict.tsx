@@ -20,7 +20,7 @@ export function Verdict(p: { names: string[]; imposters: number[]; accused: numb
   return (
     <>
       {accused !== null && (
-        <div className="pop relative mb-2 overflow-x-clip">
+        <div className="enter relative mb-2 overflow-x-clip">
           {caught && !guessed && <Confetti />}
           <p className="font-display text-4xl font-extrabold tracking-tight">
             {/* crew wins: the popper goes off; imposter gets away (or guessed the word): the mask sneaks off with a wink */}

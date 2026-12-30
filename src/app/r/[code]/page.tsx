@@ -11,7 +11,7 @@ import { SecretCard } from "@/components/SecretCard";
 import type { View } from "@/lib/room";
 import { RoomSettings } from "@/components/RoomSettings";
 import { winners } from "@/lib/stats";
-import { api, apiText, errorKey, loadIdentity, readSaved, saveIdentity, writeSaved, type Identity } from "@/lib/roomClient";
+import { api, apiText, errorKey, loadIdentity, readSaved, saveIdentity, takeInitialView, writeSaved, type Identity } from "@/lib/roomClient";
 import { btn, card, field, ghost, press } from "@/lib/ui";
 
 const WordForm = dynamic(() => import("@/components/WordForm").then((m) => m.WordForm), { ssr: false });
@@ -23,8 +23,11 @@ const GuessForm = dynamic(() => import("@/components/GuessForm").then((m) => m.G
 const Verdict = dynamic(() => import("@/components/Verdict").then((m) => m.Verdict), { ssr: false });
 
 const noop = () => () => {};
-const POLL_MS = 1500;
+const ACTIVE_POLL_MS = 900;
+const IDLE_POLL_MS = 1500;
 const BACKOFF_MS = 5000;
+const pollDelay = (phase?: View["phase"]) =>
+  phase === "write" || phase === "reveal" || phase === "discuss" || phase === "vote" || phase === "guess" ? ACTIVE_POLL_MS : IDLE_POLL_MS;
 
 export default function Room() {
   const code = cleanCode(useParams<{ code: string }>().code);
@@ -32,9 +35,10 @@ export default function Room() {
   // server + hydration render nothing, so localStorage-derived state never mismatches
   const hydrated = useSyncExternalStore(noop, () => true, () => false);
   const [saved] = useState(() => (typeof window === "undefined" ? {} : readSaved<{ lang: Lang; myName: string }>()));
+  const [initialView] = useState(() => (typeof window === "undefined" ? null : takeInitialView<View>(code)));
   const [lang, setLangState] = useState<Lang>(saved.lang ?? "en");
   const [id, setId] = useState<Identity | null>(() => (typeof window === "undefined" ? null : loadIdentity(code)));
-  const [v, setV] = useState<View | null>(null);
+  const [v, setV] = useState<View | null>(initialView);
   const [err, setErr] = useState("");
   const [name, setName] = useState(saved.myName ?? "");
   const [draft, setDraft] = useState<Draft[]>([]);
@@ -60,12 +64,16 @@ export default function Room() {
 
   // stop polling on terminal errors / dead-end screens; ignore stale poll responses racing with mutations
   const gone = useRef(false);
-  const lastJsonRef = useRef("");
+  const lastJsonRef = useRef(initialView ? JSON.stringify(initialView) : "");
+  const etagRef = useRef("");
+  const phaseRef = useRef<View["phase"] | undefined>(initialView?.phase);
   const seqRef = useRef(0);
   const ctrlRef = useRef<AbortController | null>(null);
 
-  const applyView = useCallback((next: View, raw?: string) => {
+  const applyView = useCallback((next: View, raw?: string, etag?: string) => {
     const serialized = raw ?? JSON.stringify(next);
+    etagRef.current = etag ?? "";
+    phaseRef.current = next.phase;
     if (next.me < 0 && next.phase !== "lobby") gone.current = true;
     if (serialized === lastJsonRef.current) return;
     lastJsonRef.current = serialized;
@@ -75,21 +83,26 @@ export default function Room() {
   const refresh = useCallback(async (signal?: AbortSignal): Promise<number> => {
     const seq = ++seqRef.current;
     try {
-      const { text, data } = await apiText<View>(`/${code}`, id, signal);
-      if (seq !== seqRef.current) return POLL_MS;
-      applyView(data, text);
+      const res = await apiText<View>(`/${code}`, id, signal, etagRef.current);
+      if (seq !== seqRef.current) return pollDelay(phaseRef.current);
+      if (res.notModified) {
+        etagRef.current = res.etag;
+        setErr("");
+        return pollDelay(phaseRef.current);
+      }
+      applyView(res.data, res.text, res.etag);
       setErr("");
-      if (data.me >= 0 || data.phase === "lobby") gone.current = false;
-      return POLL_MS;
+      if (res.data.me >= 0 || res.data.phase === "lobby") gone.current = false;
+      return pollDelay(res.data.phase);
     } catch (e) {
-      if ((e as Error).name === "AbortError" || seq !== seqRef.current) return POLL_MS;
+      if ((e as Error).name === "AbortError" || seq !== seqRef.current) return pollDelay(phaseRef.current);
       const msg = (e as Error).message;
       setErr(msg);
       if (msg === "not_found" || msg === "no_storage") {
         gone.current = true;
         return 0;
       }
-      return msg === "rate_limited" || msg === "offline" ? BACKOFF_MS : POLL_MS;
+      return msg === "rate_limited" || msg === "offline" ? BACKOFF_MS : pollDelay(phaseRef.current);
     }
   }, [code, id, applyView]);
 
@@ -98,6 +111,7 @@ export default function Room() {
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     gone.current = false;
+    etagRef.current = "";
 
     const schedule = (delay: number) => {
       if (!active || gone.current || delay <= 0 || document.visibilityState !== "visible") return;
@@ -137,6 +151,33 @@ export default function Room() {
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
+
+  // prefetch the next phase's lazy chunks so transitions render without chunk-load flicker
+  const curPhase = v?.phase;
+  const aiOn = !!v?.settings.ai;
+  const earlyOn = !!v?.settings.earlyVote;
+  const guessOn = !!v?.settings.guess;
+  const customMode = v?.settings.mode === "custom";
+  useEffect(() => {
+    if (!curPhase) return;
+    const timer = setTimeout(() => {
+      if (curPhase === "lobby" || curPhase === "write") {
+        void import("@/components/TurnGuide");
+        if (customMode) void import("@/components/WordForm");
+        if (aiOn) void import("@/components/ExplainWord");
+      } else if (curPhase === "reveal") {
+        void import("@/components/TurnGuide");
+        void import("@/components/Verdict");
+        if (earlyOn) void import("@/components/VoteTimeline");
+      } else if (curPhase === "discuss" || curPhase === "vote") {
+        void import("@/components/Verdict");
+        void import("@/components/Stats");
+        if (guessOn) void import("@/components/GuessForm");
+        if (earlyOn) void import("@/components/VoteTimeline");
+      }
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [curPhase, aiOn, earlyOn, guessOn, customMode]);
 
   const joined = !!v && v.me >= 0;
   // the QR code only shows in the lobby once joined: don't download qrcode on the join screen
@@ -220,9 +261,14 @@ export default function Room() {
   const join = async () => {
     setBusy(true);
     try {
-      const r = await api<Identity>(`/${code}`, { type: "join", name });
-      saveIdentity(code, r);
+      const r = await api<Identity & { view?: View }>(`/${code}`, { type: "join", name });
+      saveIdentity(code, { pid: r.pid, token: r.token });
       writeSaved({ myName: name });
+      if (r.view) {
+        seqRef.current++;
+        applyView(r.view);
+        setErr("");
+      }
       setId({ pid: r.pid, token: r.token });
     } catch (e) {
       setErr((e as Error).message);
@@ -290,7 +336,7 @@ export default function Room() {
           setSeen(true);
         }}
         aria-label={t("tapReveal")}
-        className={`card-back enter relative grid aspect-card w-full max-w-64 short:aspect-square tiny:max-w-36 place-items-center self-center rounded-3xl p-4 text-white shadow-card ${press}`}
+        className={`card-back enter relative grid aspect-card w-full max-w-64 short:aspect-square tiny:aspect-auto tiny:min-h-36 place-items-center self-center rounded-3xl p-4 text-white shadow-card ${press}`}
       >
         <span aria-hidden className="pointer-events-none absolute inset-3 rounded-2xl border border-white/25" />
         <span className="relative">

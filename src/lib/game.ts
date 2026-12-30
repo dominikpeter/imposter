@@ -6,8 +6,18 @@ export type Secret = { word: Text; clue: Text; authors: number[]; key: string };
 // jokered = imposters who spent a joker this round and get the word hint
 export type Round = Secret & { imposters: number[]; starter: number; jokered?: number[] };
 
-// crypto RNG: who is imposter and room codes must not be predictable from earlier outputs (modulo bias ~n/2^32, negligible)
-export const pick = (n: number) => crypto.getRandomValues(new Uint32Array(1))[0] % n;
+// unbiased crypto RNG (rejection sampling removes modulo bias) for imposters, words, starter and room codes
+export function pick(n: number) {
+  if (n <= 1) return 0;
+  const limit = 0x1_0000_0000 - (0x1_0000_0000 % n);
+  const buf = new Uint32Array(1);
+  let x = 0;
+  do {
+    crypto.getRandomValues(buf);
+    x = buf[0];
+  } while (x >= limit);
+  return x % n;
+}
 
 // room codes: random length per room (not always the same shape), 4-char codes from an earlier switch still work
 export const MIN_CODE_LENGTH = 5;

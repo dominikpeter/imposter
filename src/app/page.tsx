@@ -20,7 +20,7 @@ import { SecretCard } from "@/components/SecretCard";
 import { useMe } from "@/lib/authClient";
 import { tally } from "@/lib/vote";
 import { type RoundLog, winners } from "@/lib/stats";
-import { api, errorKey, readSaved, SAVE_KEY, saveIdentity, type Identity } from "@/lib/roomClient";
+import { api, errorKey, readSaved, SAVE_KEY, saveIdentity, saveInitialView, type Identity } from "@/lib/roomClient";
 import { btn, card, field, ghost, heading, press, segmented, stepper, useAi } from "@/lib/ui";
 
 const loadStats = () => import("@/components/Stats").then((m) => m.Stats);
@@ -197,8 +197,9 @@ export default function Home() {
     setBusy(true);
     setError("");
     try {
-      const r = await api<Identity & { code: string }>(path, body);
+      const r = await api<Identity & { code: string; view?: unknown }>(path, body);
       saveIdentity(r.code, { pid: r.pid, token: r.token });
+      if (r.view) saveInitialView(r.code, r.view);
       router.push(`/r/${r.code}`);
     } catch (e) {
       setError(errText(e));
@@ -207,7 +208,7 @@ export default function Home() {
   };
   const createRoom = () =>
     // the switch as set: the server turns AI on only for a real session (me may not have loaded yet)
-    goOnline("", { name: myName, settings: { imposterCount, mode, cats, perPlayer, hint, joker, ai: aiPref, rounds, guess: guessOpt, lang: W, earlyVote } });
+    goOnline("", { name: myName, used: used.slice(-120), settings: { imposterCount, mode, cats, perPlayer, hint, joker, ai: aiPref, rounds, guess: guessOpt, lang: W, earlyVote } });
   const joinByCode = (c = code) => goOnline(`/${c}`, { type: "join", name: myName });
   const joining = play === "phones" && online === "join";
 
